@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import CoreImage
 import NaturalLanguage
 import XCTest
@@ -852,6 +854,9 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertGreaterThan(lateY,duringFadeY)
     }
 
+    // macOS draws the glow through Core Image layer filters; the iOS
+    // shadow path is covered by IOSRenderingTests.
+    #if os(macOS)
     func testEmphasisGlowUsesTintedGlyphSourceAndBlurFilter() {
         let word = LyricWord(id:"w",text:"Soooo",range:.init(0,5))
         let line = LyricLine(id:"l",range:.init(0,5),words:[word],isWordTimed:true)
@@ -867,6 +872,7 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertNil(glyph.glow.mask)
         XCTAssertEqual((glyph.glow.compositingFilter as? CIFilter)?.name, "CIAdditionCompositing")
     }
+    #endif
 
     func testGroupLayersTeardownAndUnbakeBlurReleasesResources() throws {
         let word = LyricWord(id: "w", text: "Testing", range: .init(0, 3))
@@ -934,11 +940,13 @@ final class BehaviorRegressionTests: XCTestCase {
         XCTAssertFalse(group.isBlurBakePending)
         XCTAssertFalse(group.isBlurBaked)
         XCTAssertNil(group.root.contents)
-        group.root.backgroundColor = NSColor.red.cgColor
+        group.root.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
         XCTAssertTrue(group.bakeBlur(radius: 3, scale: 2, context: context))
         XCTAssertTrue(group.isBlurBakePending)
 
-        let deadline = Date().addingTimeInterval(5)
+        // The first blur in a process compiles GPU kernels, which can take
+        // seconds on a simulator.
+        let deadline = Date().addingTimeInterval(15)
         while group.isBlurBakePending && Date() < deadline {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
@@ -948,10 +956,9 @@ final class BehaviorRegressionTests: XCTestCase {
         let cfContents = contents as CFTypeRef
         XCTAssertEqual(CFGetTypeID(cfContents), CGImage.typeID)
         let image = unsafeBitCast(cfContents, to: CGImage.self)
-        let bitmap = NSBitmapImageRep(cgImage: image)
-        let center = try XCTUnwrap(bitmap.colorAt(x: image.width / 2, y: image.height / 2)?.usingColorSpace(.deviceRGB))
-        XCTAssertGreaterThan(center.redComponent, 0.8)
-        XCTAssertLessThan(center.greenComponent, 0.2)
+        let center = try XCTUnwrap(pixelComponents(of: image, x: image.width / 2, y: image.height / 2))
+        XCTAssertGreaterThan(center.red, 0.8)
+        XCTAssertLessThan(center.green, 0.2)
 
         group.unbakeBlur()
         XCTAssertFalse(group.isBlurBaked)

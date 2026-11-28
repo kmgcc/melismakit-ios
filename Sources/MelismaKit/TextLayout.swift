@@ -1,7 +1,13 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and modified for native AppKit. See Documentation/PROVENANCE.md.
+// licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
+#if os(macOS)
 import AppKit
+private typealias PlatformFont = NSFont
+#else
+import UIKit
+private typealias PlatformFont = UIFont
+#endif
 import CoreText
 import NaturalLanguage
 
@@ -130,10 +136,10 @@ final class TextLayoutEngine {
                   !cjk.isEmpty else { return config.fontName }
             return cjk
         }()
-        let base = NSFont(name: familyName, size: size)
-            ?? NSFont.systemFont(ofSize: size, weight: .semibold)
+        let base = PlatformFont(name: familyName, size: size)
+            ?? PlatformFont.systemFont(ofSize: size, weight: .semibold)
         let cssWeight = max(100, min(900, config.fontWeight * 500 + 400))
-        let italic = base.fontDescriptor.symbolicTraits.contains(.italic)
+        let italic = CTFontGetSymbolicTraits(base as CTFont).contains(.traitItalic)
         let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic, fontWeight: config.fontWeight)
         if let cached = fontCache[key] { return cached }
         let resolved = resolveFont(base: base, config: config, size: size, cssWeight: cssWeight, italic: italic)
@@ -141,27 +147,47 @@ final class TextLayoutEngine {
         return resolved
     }
 
-    private func resolveFont(base: NSFont, config: LyricsConfiguration, size: Double, cssWeight: Double, italic: Bool) -> CTFont {
+    private struct FontMember {
+        let name: String
+        let label: String
+        /// AppKit's 1...11 weight scale.
+        let weight: Double
+    }
+
+    /// The faces of `base`'s family, with their style labels and weights.
+    private func familyMembers(of base: PlatformFont) -> [FontMember]? {
+        #if os(macOS)
+        guard let family = base.familyName,
+              let members = NSFontManager.shared.availableMembers(ofFontFamily: family) else { return nil }
+        return members.compactMap { row in
+            guard let name = row.first as? String, !name.isEmpty else { return nil }
+            let label = row.count > 1 ? String(describing: row[1]) : name
+            // availableMembers uses AppKit's 1...11 weight scale in the
+            // third column.  Keep a finite fallback for unusual fonts.
+            let weight = row.count > 2 ? ((row[2] as? NSNumber)?.doubleValue ?? 5) : 5
+            return FontMember(name: name, label: label, weight: weight)
+        }
+        #else
+        // UIKit lists PostScript names only; read each face's style name and
+        // Core Text weight, then express the weight on AppKit's scale so the
+        // selection below is identical on both platforms.
+        return UIFont.fontNames(forFamilyName: base.familyName).map { name in
+            let face = CTFontCreateWithName(name as CFString, CTFontGetSize(base as CTFont), nil)
+            let label = (CTFontCopyName(face, kCTFontStyleNameKey) as String?) ?? name
+            let traits = CTFontCopyTraits(face) as NSDictionary
+            let weight = (traits[kCTFontWeightTrait as String] as? NSNumber)?.doubleValue ?? 0
+            return FontMember(name: name, label: label, weight: appKitWeight(forCoreTextWeight: weight))
+        }
+        #endif
+    }
+
+    private func resolveFont(base: PlatformFont, config: LyricsConfiguration, size: Double, cssWeight: Double, italic: Bool) -> CTFont {
         // NSFontDescriptor's numeric weight trait is only a hint for many
         // families (Helvetica Neue and PingFang silently resolve every value
         // to the regular face).  Resolve a concrete family member instead so
         // the light/dark independent lyric weight settings actually reach the
         // glyph bitmap cache.
-        if let family = base.familyName,
-           let members = NSFontManager.shared.availableMembers(ofFontFamily: family) {
-            struct Member {
-                let name: String
-                let label: String
-                let weight: Double
-            }
-            let parsed: [Member] = members.compactMap { row in
-                guard let name = row.first as? String, !name.isEmpty else { return nil }
-                let label = row.count > 1 ? String(describing: row[1]) : name
-                // availableMembers uses AppKit's 1...11 weight scale in the
-                // third column.  Keep a finite fallback for unusual fonts.
-                let weight = row.count > 2 ? ((row[2] as? NSNumber)?.doubleValue ?? 5) : 5
-                return Member(name: name, label: label, weight: weight)
-            }
+        if let parsed = familyMembers(of: base) {
             let candidates = parsed.filter { member in
                 let lower = member.label.lowercased()
                 return lower.contains("italic") == italic
@@ -185,7 +211,7 @@ final class TextLayoutEngine {
             // made the 900 setting resolve to an arbitrary middle face. The
             // extrema are intentional: choose the lightest/thickest available
             // member, then use semantic labels for the middle CSS weights.
-            let selected: Member?
+            let selected: FontMember?
             if cssWeight <= 150 {
                 selected = pool.min { $0.weight < $1.weight }
             } else if cssWeight >= 850 {
@@ -199,15 +225,22 @@ final class TextLayoutEngine {
                 }
             }
             if let selected,
-               let resolved = NSFont(name: selected.name, size: size) {
+               let resolved = PlatformFont(name: selected.name, size: size) {
                 return resolved as CTFont
             }
         }
 
+        #if os(macOS)
         let descriptor = base.fontDescriptor.addingAttributes([
             .traits: [NSFontDescriptor.TraitKey.weight: config.fontWeight]
         ])
         return (NSFont(descriptor: descriptor, size: size) ?? base) as CTFont
+        #else
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .traits: [UIFontDescriptor.TraitKey.weight: config.fontWeight]
+        ])
+        return UIFont(descriptor: descriptor, size: size) as CTFont
+        #endif
     }
     static func shape(_ text: String, font: CTFont) -> CTLine {
         CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[NSAttributedString.Key(kCTFontAttributeName as String):font,NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true]))
@@ -458,6 +491,23 @@ final class TextLayoutEngine {
         return LineTextLayout(words:words,sublines:sublines,height:max(fontSize*1.2,y),width:width,fontSize:fontSize,isDynamic:dynamic)
     }
 }
+
+#if !os(macOS)
+/// Map a Core Text weight trait (-1...1) onto AppKit's 1...11 member scale,
+/// using the system font's named weights as anchors.
+private func appKitWeight(forCoreTextWeight weight: Double) -> Double {
+    let anchors: [(ct: Double, appKit: Double)] = [
+        (-1, 1), (-0.8, 2), (-0.6, 3), (-0.4, 4), (0, 5), (0.23, 6),
+        (0.3, 8), (0.4, 9), (0.56, 10), (0.62, 11), (1, 12)
+    ]
+    let w = min(1, max(-1, weight.isFinite ? weight : 0))
+    for (lower, upper) in zip(anchors, anchors.dropFirst()) where w <= upper.ct {
+        let t = (w - lower.ct) / max(0.0001, upper.ct - lower.ct)
+        return lower.appKit + (upper.appKit - lower.appKit) * t
+    }
+    return 11
+}
+#endif
 
 private func appKitWeight(for cssWeight: Double) -> Double {
     switch cssWeight {

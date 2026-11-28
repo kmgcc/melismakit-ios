@@ -1,6 +1,6 @@
 # MelismaKit
 
-> macOS 上的原生逐字歌词渲染组件。
+> macOS 与 iOS / iPadOS 上的原生逐字歌词渲染组件。
 
 MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我们的应用中剥离，成为独立的歌词项目。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
 
@@ -14,7 +14,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 - **多语言排版**：Core Text 负责 CJK、拉丁、RTL、Emoji 与组合字符的排版；支持 Ruby 注音、翻译与罗马音。
 - **原生动效**：弹簧滚动、模糊、重音缩放、辉光、卡拉 OK 遮罩、间奏呼吸点与入场/退场。
 - **强类型配置**：字体、调色板、对齐、图层混合、渲染质量、帧率与动效参数都通过值类型配置。
-- **两种挂载方式**：AppKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
+- **两种挂载方式**：AppKit / UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
 - **可验证**：内置 Demo、确定性 Probe、性能基准与可复现的合成 TTML 语料库。
 
 | | |
@@ -26,9 +26,19 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ## 系统要求
 
-- macOS 15 或更高版本
+- macOS 15 或 iOS / iPadOS 18 及以上
 - Swift 6.1 或更高版本的兼容工具链（包使用 Swift 5 语言模式）
-- 渲染核心使用 AppKit；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
+- `LyricsView` 在 macOS 上是 `NSView`，在 iOS 上是 `UIView`；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
+
+### iOS 上的差异
+
+iOS 的 Core Animation 不执行图层滤镜，渲染路径因此有三处不同：
+
+- **模糊**：非焦点行在内容静止后烘焙成位图，播放中也一样；半径变化时异步重烘焙，并以 0.2 秒交叉淡入代替 macOS 的实时半径过渡。模糊用 vImage 三次盒式卷积逼近高斯，σ 与 macOS 的 `CIGaussianBlur` 一致。
+- **辉光**：由字形轮廓投射的图层阴影绘制，按普通混合叠加；macOS 为加法混合。
+- **行混合模式**：`blendMode` 与 `channelBlend` 的 plus-lighter / plus-darker 在 iOS 上按普通混合呈现。
+
+交互对应为：轻点歌词行跳转，拖动浏览并带减速滚动，长按复制，iPad 指针悬停与 macOS 悬停一致。ProMotion iPhone 需要宿主在 Info.plist 中设置 `CADisableMinimumFrameDurationOnPhone` 才能超过 60 Hz。Demo、Probe、Bench 与 Parity 工具仍只支持 macOS。
 
 ## 安装
 

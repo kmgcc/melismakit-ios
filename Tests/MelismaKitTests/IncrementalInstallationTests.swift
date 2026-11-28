@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import XCTest
 @testable import MelismaKit
 

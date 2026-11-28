@@ -1,15 +1,20 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and modified for native AppKit. See Documentation/PROVENANCE.md.
+// licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import CoreText
 import QuartzCore
 import CoreImage
+import Accelerate
 
 extension LyricsColor {
     var cgColor: CGColor {
-        if displayP3 { return NSColor(displayP3Red:red,green:green,blue:blue,alpha:alpha).cgColor }
-        return NSColor(srgbRed:red,green:green,blue:blue,alpha:alpha).cgColor
+        if displayP3 { return PlatformColor.displayP3(red,green,blue,alpha) }
+        return PlatformColor.srgb(red,green,blue,alpha)
     }
 }
 
@@ -49,7 +54,7 @@ final class GlyphCache {
         let w = max(1,Int(ceil(logical.width*scale))), h = max(1,Int(ceil(logical.height*scale)))
         guard w<32768, h<32768, let context = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.scaleBy(x:scale,y:scale)
-        context.setFillColor(NSColor.white.cgColor)
+        context.setFillColor(PlatformColor.white())
         context.textPosition = CGPoint(x:pad,y:logical.height-pad-CTFontGetAscent(font))
         CTLineDraw(TextLayoutEngine.shape(placement.text,font:font),context)
         guard let image = context.makeImage() else { return nil }
@@ -109,7 +114,36 @@ final class GlyphLayers {
         let highlight = config.channelBlend.isExplicit ? config.channelBlend.highlight : nil
         let key = "\(base?.rawValue ?? "normal")/\(highlight?.rawValue ?? "normal")"
         guard key != blendKey else { return }; blendKey = key
+        // iOS ignores compositing filters; skip the allocation there.
+        guard platformSupportsLayerFilters else { return }
         root.compositingFilter = blendFilter(base)
+    }
+    /// Glyph outlines in this layer's own (top-left) coordinate space. On iOS
+    /// the emphasis glow is a layer shadow cast by this path: the layer itself
+    /// has no contents, so only the blurred halo is drawn.
+    private var glowPath: CGPath?
+    private func makeGlowPath() -> CGPath {
+        let font = placement.font
+        let baseline = padding + CTFontGetAscent(font)
+        let path = CGMutablePath()
+        let line = TextLayoutEngine.shape(placement.text, font: font)
+        for run in (CTLineGetGlyphRuns(line) as? [CTRun]) ?? [] {
+            let count = CTRunGetGlyphCount(run)
+            guard count > 0 else { continue }
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            let runFont = attributes[kCTFontAttributeName as String].map { $0 as! CTFont } ?? font
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var positions = [CGPoint](repeating: .zero, count: count)
+            CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
+            CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+            for i in 0..<count {
+                guard let outline = CTFontCreatePathForGlyph(runFont, glyphs[i], nil) else { continue }
+                let transform = CGAffineTransform(translationX: padding + positions[i].x, y: baseline - positions[i].y)
+                    .scaledBy(x: 1, y: -1)
+                path.addPath(outline, transform: transform)
+            }
+        }
+        return path
     }
     var x: SpringTrack, y: SpringTrack
     init?(_ placement: GlyphPlacement, cache: GlyphCache, scale: Double, previous: CGPoint?, now: Double) {
@@ -125,7 +159,9 @@ final class GlyphLayers {
         // Keep the glyph bitmap as the source for the halo. Applying a second
         // mask after the blur would clip the halo back to the glyph silhouette;
         // the bitmap's padding provides the bounded expansion area instead.
-        glow.contents = bitmap.image; glow.contentsScale = scale; glow.contentsGravity = .resize
+        if platformSupportsLayerFilters {
+            glow.contents = bitmap.image; glow.contentsScale = scale; glow.contentsGravity = .resize
+        }
         // Do not install the Core Image filter graph until the glyph actually
         // emits a visible glow. Most visible glyphs are inactive on most
         // frames; keeping a Gaussian blur, monochrome filter and additive
@@ -136,7 +172,7 @@ final class GlyphLayers {
         glow.backgroundColor = nil
         appliedGlowColor = nil
         gradient.startPoint = CGPoint(x:0,y:0.5); gradient.endPoint = CGPoint(x:1,y:0.5)
-        gradient.colors = [NSColor.white.cgColor,NSColor.white.cgColor,NSColor.clear.cgColor,NSColor.clear.cgColor]
+        gradient.colors = [PlatformColor.white(),PlatformColor.white(),PlatformColor.clear,PlatformColor.clear]
     }
     func teardown() {
         glow.contents = nil
@@ -297,7 +333,28 @@ final class GlyphLayers {
         // The image alpha is the glow source. Its transparent padding bounds
         // the blur expansion while keeping the glyph silhouette as the only
         // painted source; the tile itself is never filled as a rectangle.
-        if wantsGlow {
+        if wantsGlow && !platformSupportsLayerFilters {
+            // iOS: a Gaussian shadow cast by the glyph outlines. Core Animation
+            // blurs it on the GPU, so the radius can follow the emphasis
+            // envelope every frame without re-rasterizing anything.
+            if !glowFiltersInstalled {
+                glowFiltersInstalled = true
+                if glowPath == nil { glowPath = makeGlowPath() }
+                glow.shadowPath = glowPath
+                glow.shadowOffset = .zero
+                glow.shadowOpacity = 1
+                appliedGlowRadius = -1
+                appliedGlowColor = nil
+            }
+            if appliedGlowColor != config.palette.emphasisGlow {
+                appliedGlowColor = config.palette.emphasisGlow
+                glow.shadowColor = config.palette.emphasisGlow.cgColor
+            }
+            if abs(appliedGlowRadius-e.glowRadius)>0.001 {
+                appliedGlowRadius = e.glowRadius
+                glow.shadowRadius = CGFloat(max(0, e.glowRadius))
+            }
+        } else if wantsGlow {
             if !glowFiltersInstalled {
                 glowFiltersInstalled = true
                 appliedGlowRadius = -1
@@ -331,6 +388,8 @@ final class GlyphLayers {
             glowFiltersInstalled = false
             glow.filters = nil
             glow.compositingFilter = nil
+            glow.shadowOpacity = 0
+            glow.shadowPath = nil
             appliedGlowRadius = -1
             appliedGlowColor = nil
         }
@@ -663,7 +722,7 @@ final class GroupLayers {
         self.index = index; self.layout = layout; y = SpringTrack(initialY,.position)
         main = LineLayers(layout.main,cache:cache,scale:scale,config:config,previous:nil,now:now,buildContent:false)
         background = layout.background.map { LineLayers($0,cache:cache,scale:scale,config:config,previous:nil,now:now,buildContent:false) }
-        root.anchorPoint = .zero; hover.cornerRadius = 12; hover.backgroundColor = NSColor.white.withAlphaComponent(0.07).cgColor; hover.isHidden = true
+        root.anchorPoint = .zero; hover.cornerRadius = 12; hover.backgroundColor = PlatformColor.white(alpha:0.07); hover.isHidden = true
         root.addSublayer(hover); root.addSublayer(main.root); root.addSublayer(backgroundWrapper)
         if let background { backgroundWrapper.addSublayer(background.root) }
         backgroundWrapper.anchorPoint = .zero
@@ -803,7 +862,11 @@ final class GroupLayers {
         }
         let effectiveRadius = radius * radiusMultiplier
         if isBlurBaked, abs(bakedBlurRadius - radius) <= tolerance, abs(bakedBlurScale - scale) <= 0.0001 { return false }
-        if isBlurBaked { unbakeBlur() }
+        // Without a live filter (iOS) a re-bake must keep showing the previous
+        // bitmap until its replacement is ready; unbaking first would flash the
+        // sharp row for the frames the blur takes on the utility queue.
+        let keepsPreviousBake = !platformSupportsLayerFilters && isBlurBaked
+        if isBlurBaked && !keepsPreviousBake { unbakeBlur() }
         let bounds = root.bounds
         guard bounds.width > 0.5, bounds.height > 0.5 else { return false }
         // The blur needs room to expand into, otherwise the row would be
@@ -851,6 +914,8 @@ final class GroupLayers {
         // a re-bake taken from already hidden layers would come out empty. Clearing
         // the baked state up front also means any failure below leaves the row on
         // the live path, where the caller reinstalls the filter in this same frame.
+        let previousContents = root.contents
+        let previouslyHidden = bakedBlurHidden
         bakedBlurHidden.forEach { $0.isHidden = false }
         bakedBlurHidden.removeAll(keepingCapacity: true)
         root.contents = nil
@@ -863,6 +928,13 @@ final class GroupLayers {
         snapshotCtx.scaleBy(x: 1, y: -1)
         snapshotCtx.translateBy(x: CGFloat(pad), y: CGFloat(pad))
         root.render(in: snapshotCtx)
+        if keepsPreviousBake {
+            // The snapshot is taken synchronously from the model tree, so the
+            // previous presentation is restored before anything is committed.
+            previouslyHidden.forEach { $0.isHidden = true }
+            bakedBlurHidden = previouslyHidden
+            root.contents = previousContents
+        }
         guard let snapshot = snapshotCtx.makeImage() else { return false }
         blurBakeGeneration &+= 1
         let generation = blurBakeGeneration
@@ -887,6 +959,13 @@ final class GroupLayers {
                 self.blurBakeWorkItem = nil
                 self.pendingBlurBakeKey = nil
                 guard self.root.bounds == bounds, let image else { return }
+                let crossFades = !platformSupportsLayerFilters
+                if crossFades {
+                    // iOS has no live blur ramp; cross-fade into the new bitmap.
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    self.root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
+                }
+                defer { if crossFades { CATransaction.commit() } }
                 self.root.filters = nil
                 self.appliedBlur = 0
                 self.bakedBlurHidden = [self.main.root, self.backgroundWrapper]
@@ -943,11 +1022,52 @@ final class GroupLayers {
             width: bounds.width * scale,
             height: bounds.height * scale
         )
+        if !platformSupportsLayerFilters {
+            // iOS re-bakes rows as their radius moves. Core Image compiles a
+            // GPU kernel per blur size on first use, which stalls the bake
+            // queue for up to a second; vImage has no compile step and runs
+            // in well under a millisecond on these small row bitmaps.
+            let pixelBounds = CGRect(x: contentBounds.minX, y: CGFloat(raw.height) - contentBounds.maxY,
+                                     width: contentBounds.width, height: contentBounds.height).integral
+            return gaussianApproximation(raw, sigma: effectiveRadius)?.cropping(to: pixelBounds)
+        }
         let blurred = CIImage(cgImage: raw)
             .clampedToExtent()
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: effectiveRadius])
             .cropped(to: contentBounds)
         return context.createCGImage(blurred, from: contentBounds)
+    }
+
+    /// A Gaussian blur of standard deviation `sigma` pixels, built from three
+    /// box blurs. `CIGaussianBlur`'s `inputRadius` is that same standard
+    /// deviation, so both bake paths produce the same softness.
+    static func gaussianApproximation(_ image: CGImage, sigma: Double) -> CGImage? {
+        guard sigma > 0.01 else { return image }
+        guard let format = vImage_CGImageFormat(
+            bitsPerComponent: 8, bitsPerPixel: 32,
+            colorSpace: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        ), var source = try? vImage_Buffer(cgImage: image, format: format) else { return nil }
+        defer { source.free() }
+        guard var target = try? vImage_Buffer(width: Int(source.width), height: Int(source.height), bitsPerPixel: 32) else { return nil }
+        defer { target.free() }
+        // Box widths whose three passes have variance sigma² (Kutskir).
+        let passes = 3.0
+        let ideal = (12 * sigma * sigma / passes + 1).squareRoot()
+        var lower = Int(ideal.rounded(.down)); if lower % 2 == 0 { lower -= 1 }
+        lower = max(1, lower)
+        let upper = lower + 2
+        let lowerCount = ((12 * sigma * sigma - passes * Double(lower * lower) - 4 * passes * Double(lower) - 3 * passes)
+            / Double(-4 * lower - 4)).rounded()
+        for pass in 0..<3 {
+            let size = UInt32(Double(pass) < lowerCount ? lower : upper)
+            let error: vImage_Error = pass % 2 == 0
+                ? vImageBoxConvolve_ARGB8888(&source, &target, nil, 0, 0, size, size, nil, vImage_Flags(kvImageEdgeExtend))
+                : vImageBoxConvolve_ARGB8888(&target, &source, nil, 0, 0, size, size, nil, vImage_Flags(kvImageEdgeExtend))
+            guard error == kvImageNoError else { return nil }
+        }
+        // Three passes end in `target`.
+        return try? target.createCGImage(format: format)
     }
 
     private func cancelPendingBlurBake() {
@@ -958,9 +1078,22 @@ final class GroupLayers {
         pendingBlurBakeKey = nil
     }
 
+    /// Duration of the iOS cross-fade between blur states, standing in for the
+    /// live filter ramp macOS animates over `blurTransition`.
+    private static func bakeTransition() -> CATransition {
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = 0.2
+        transition.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        return transition
+    }
+
     func unbakeBlur() {
         cancelPendingBlurBake()
         guard isBlurBaked else { return }
+        if !platformSupportsLayerFilters, root.superlayer != nil {
+            root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
+        }
         bakedBlurHidden.forEach { $0.isHidden = false }
         bakedBlurHidden.removeAll(keepingCapacity: false)
         root.contents = nil
@@ -970,6 +1103,8 @@ final class GroupLayers {
         appliedBlur = 0
     }
     func updateCompositor(_ config: LyricsConfiguration) {
+        // iOS ignores compositing filters; rows composite with normal blending.
+        guard platformSupportsLayerFilters else { return }
         if config.channelBlend.isExplicit { root.compositingFilter = nil; compositorKey = ""; return }
         let mode: LyricsBlendMode
         switch config.blendMode {

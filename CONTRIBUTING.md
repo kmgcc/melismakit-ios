@@ -1,6 +1,6 @@
 # 贡献指南
 
-MelismaKit 的目标是成为一个可以独立接入、独立维护的 macOS 歌词组件。欢迎修 bug、补测试、改文档、提性能、扩展渲染能力。
+MelismaKit 的目标是成为一个可以独立接入、独立维护的 macOS 与 iOS 歌词组件。欢迎修 bug、补测试、改文档、提性能、扩展渲染能力。
 
 ## 1. 先确认边界
 
@@ -53,6 +53,12 @@ script/                       基准门禁、截图与辅助脚本
 ```sh
 swift build --configuration debug -Xswiftc -warnings-as-errors
 swift test --configuration debug
+```
+
+改动渲染层或平台相关代码时，再在 iOS 模拟器上跑一遍。Demo 的资源包无法为 iOS 签名，所以需要一个只包含测试目标的本地 scheme（`.swiftpm` 已被忽略，可自行在 `.swiftpm/xcode/xcshareddata/xcschemes/` 下创建 `MelismaKitTests`）：
+
+```sh
+xcodebuild test -scheme MelismaKitTests -destination 'platform=iOS Simulator,name=<设备名>'
 ```
 
 改性能相关代码时：

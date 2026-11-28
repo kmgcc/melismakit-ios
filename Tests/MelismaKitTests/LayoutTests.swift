@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import XCTest
 @testable import MelismaKit
 
@@ -51,7 +53,7 @@ final class LayoutTests: XCTestCase {
     }
 
     func testIndependentFontWeightsResolveConcreteFamilyFaces() {
-        guard NSFontManager.shared.availableMembers(ofFontFamily: "Helvetica Neue") != nil else { return }
+        guard fontFamilyAvailable("Helvetica Neue") else { return }
         let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
         let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
         let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
@@ -71,8 +73,8 @@ final class LayoutTests: XCTestCase {
     }
 
     func testScriptSpecificFamiliesAndExtremeWeightsReachGlyphs() {
-        guard NSFontManager.shared.availableMembers(ofFontFamily: "Inter") != nil,
-              NSFontManager.shared.availableMembers(ofFontFamily: "PingFang SC") != nil else { return }
+        guard fontFamilyAvailable("Inter"),
+              fontFamilyAvailable("PingFang SC") else { return }
         let word = LyricWord(id:"mixed",text:"Hello 世界",range:.init(0,4))
         let line = LyricLine(id:"mixed",range:.init(0,4),words:[word])
         let group = PreparedGroup(source:.init(main:line),main:line,background:nil)

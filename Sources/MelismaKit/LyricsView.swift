@@ -1,7 +1,11 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
-// licensed AGPL-3.0-only, and modified for native AppKit. See Documentation/PROVENANCE.md.
+// licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import QuartzCore
 import CoreImage
 
@@ -52,6 +56,22 @@ public struct LyricsFrame: Codable, Sendable {
     @objc func tick(_ link: CADisplayLink) { view?.displayTick() }
 }
 
+#if !os(macOS)
+/// Long-press menu for a lyric row. A separate object keeps the UIKit delegate
+/// conformance out of `LyricsView`'s public interface.
+@MainActor private final class LyricsContextMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
+    weak var view: LyricsView?
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let text = view?.copyableText(at: location) else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
+            UIMenu(children: [
+                UIAction(title: "Copy lyrics", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text }
+            ])
+        }
+    }
+}
+#endif
+
 private enum LyricsEntryAnimation: Equatable {
     case load
     case wake
@@ -73,7 +93,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
 }
 
 /// A reusable TTML-only, layer-backed native surface. The host owns playback and seek.
-@MainActor public final class LyricsView: NSView {
+@MainActor public final class LyricsView: MelismaPlatformView {
     public var configuration = LyricsConfiguration() {
         didSet {
             guard configuration != oldValue else { return }
@@ -104,8 +124,10 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// Hosts can use this to verify that a visible surface actually advances
     /// between sparse playback snapshots without exposing the display link.
     public var isDisplayUpdateRunning: Bool { displayLink != nil }
+    #if os(macOS)
     public override var isFlipped: Bool { true }
     public override var acceptsFirstResponder: Bool { true }
+    #endif
     public var isFollowing: Bool { !interaction.suspended }
     public var diagnosticTimings: [LyricGroup] { prepared.map { LyricGroup(main:$0.main,background:$0.background) } }
     /// Internal rendering probe used by regression tests. The public frame
@@ -116,6 +138,15 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     }
     var glyphContentGroupIndices: [Int] {
         groups.filter { !$0.main.words.isEmpty }.map(\.index)
+    }
+    /// Rendering probes for the iOS bake and shadow-glow paths.
+    var blurBakedGroupIndices: [Int] {
+        groups.filter(\.isBlurBaked).map(\.index)
+    }
+    var shadowGlowGlyphCount: Int {
+        groups.reduce(0) { count, group in
+            count + group.main.words.reduce(0) { $0 + $1.glyphs.filter { $0.glow.shadowPath != nil && $0.glow.opacity > 0 }.count }
+        }
     }
 
     private var prepared: [PreparedGroup] = []
@@ -150,6 +181,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     private var cascadeUntil = 0.0
     private var followPending = false
     private var hoverInside = false
+    #if !os(macOS)
+    private var panTranslation = 0.0
+    private var flingVelocity = 0.0
+    private var flingLastHost: Double?
+    private let contextMenuDelegate = LyricsContextMenuDelegate()
+    #endif
     private var clearUntil = -Double.infinity
     private var hoveredIndex: Int?
     private var gapIdentity: LyricInterlude?
@@ -226,22 +263,38 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         SpringParameters(mass: 1, damping: 24, stiffness: 150, soft: true)
     }
 
-    public override init(frame frameRect: NSRect) { super.init(frame:frameRect); setUp() }
+    public override init(frame frameRect: CGRect) { super.init(frame:frameRect); setUp() }
     public required init?(coder: NSCoder) { super.init(coder:coder); setUp() }
     private func setUp() {
         cache.budget = configuration.cacheBudgetBytes
+        #if os(macOS)
         wantsLayer = true
         layerUsesCoreImageFilters = true
-        layer?.masksToBounds = true; layer?.addSublayer(content)
+        #endif
+        hostLayer.masksToBounds = true; hostLayer.addSublayer(content)
         content.anchorPoint = .zero; content.addSublayer(dots); content.addSublayer(bottom)
         // Keep the interlude indicator's transform centered so its entrance,
         // breathing and exit scaling never pull it toward the leading edge.
         dots.anchorPoint = CGPoint(x:0.5,y:0.5)
-        for _ in 0..<3 { let dot = CALayer(); dot.backgroundColor = NSColor.white.cgColor; dots.addSublayer(dot); dotLayers.append(dot) }
+        for _ in 0..<3 { let dot = CALayer(); dot.backgroundColor = PlatformColor.white(); dots.addSublayer(dot); dotLayers.append(dot) }
         setDotsHidden(true)
-        bottom.alignmentMode = .center; bottom.foregroundColor = NSColor.white.withAlphaComponent(0.3).cgColor
+        bottom.alignmentMode = .center; bottom.foregroundColor = PlatformColor.white(alpha:0.3)
         displayTarget.view = self
+        #if os(macOS)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Lyrics")
+        #else
+        isAccessibilityElement = true; accessibilityLabel = "Lyrics"
+        isOpaque = false; backgroundColor = .clear
+        installTouchInteraction()
+        #endif
+    }
+    /// The view's backing layer, which always exists once `setUp` has run.
+    private var hostLayer: CALayer {
+        #if os(macOS)
+        return layer!
+        #else
+        return layer
+        #endif
     }
     deinit {
         displayLink?.invalidate()
@@ -380,6 +433,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         timeline = LyricsTimeline(bounds:prepared.map(\.range),profile:configuration.profile,preserveParallelHighlight:configuration.preserveCompletedHighlight)
         seekPending = true; layoutDirty = true
     }
+    #if os(macOS)
     public override func layout() { super.layout(); if bounds.size != lastSize { layoutDirty = true; wake() } }
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -442,8 +496,79 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             link.preferredFrameRateRange = CAFrameRateRange(minimum:min(60,rate),maximum:rate,preferred:rate)
         }
     }
+    #else
+    public override func layoutSubviews() { super.layoutSubviews(); if bounds.size != lastSize { layoutDirty = true; wake() } }
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setPointerInside(false, hostTime: CACurrentMediaTime())
+        displayLink?.invalidate(); displayLink = nil
+        observations.forEach(NotificationCenter.default.removeObserver); observations.removeAll()
+        if let window {
+            // Rendering stops in the background and resumes in the foreground;
+            // playback state continues independently in the host.
+            for name in [UIScene.didEnterBackgroundNotification, UIScene.willEnterForegroundNotification, UIScene.didActivateNotification] {
+                observations.append(NotificationCenter.default.addObserver(forName:name,object:window.windowScene,queue:.main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.wake() }
+                })
+            }
+            prepareWakeEntryAnimation()
+            layoutIfNeeded()
+            if bounds.width > 0 && bounds.height > 0 && document != nil {
+                render(at:CACurrentMediaTime())
+            }
+            wake()
+        }
+    }
+    public override var isHidden: Bool {
+        didSet {
+            guard isHidden != oldValue else { return }
+            if isHidden {
+                setPointerInside(false, hostTime: CACurrentMediaTime())
+                stopDisplayLink()
+            } else {
+                prepareWakeEntryAnimation()
+                wake()
+            }
+        }
+    }
+    private var isHiddenOrHasHiddenAncestor: Bool {
+        var view: UIView? = self
+        while let current = view {
+            if current.isHidden || current.alpha <= 0.001 { return true }
+            view = current.superview
+        }
+        return false
+    }
+    private func stopDisplayLink() { displayLink?.invalidate(); displayLink = nil }
+    private func wake() {
+        guard automaticDisplayUpdates, document != nil, let window, !isHiddenOrHasHiddenAncestor,
+              window.windowScene?.activationState != .background else { stopDisplayLink(); return }
+        if let link = displayLink {
+            configureDisplayLink(link)
+            return
+        }
+        let link = CADisplayLink(target:displayTarget,selector:#selector(DisplayTarget.tick(_:)))
+        configureDisplayLink(link)
+        link.add(to:.main,forMode:.common); displayLink = link
+    }
+    private func configureDisplayLink(_ link: CADisplayLink) {
+        let cap = configuration.fpsCap
+        if cap > 0 {
+            let rate = Float(min(120,max(1,cap)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum:1,maximum:rate,preferred:rate)
+        } else {
+            // ProMotion iPhones additionally need `CADisableMinimumFrameDurationOnPhone`
+            // in the host's Info.plist before the system grants more than 60 Hz.
+            let rate = Float(window?.screen.maximumFramesPerSecond ?? 60)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum:min(60,rate),maximum:rate,preferred:rate)
+        }
+    }
+    #endif
     fileprivate func displayTick() {
         let now = CACurrentMediaTime()
+        #if !os(macOS)
+        advanceFling(now)
+        #endif
         render(at:now)
         if !clock.isPlaying
             && !interaction.suspended
@@ -456,6 +581,29 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         {
             stopDisplayLink()
         }
+    }
+
+    private var platformBackingScale: Double {
+        #if os(macOS)
+        return Double(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+        #else
+        return Double(window?.screen.scale ?? traitCollection.displayScale)
+        #endif
+    }
+    private var platformDisplayColorSpace: CGColorSpace {
+        #if os(macOS)
+        return (window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace ?? CGColorSpaceCreateDeviceRGB()
+        #else
+        let wide = (window?.traitCollection ?? traitCollection).displayGamut == .P3
+        return CGColorSpace(name: wide ? CGColorSpace.displayP3 : CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        #endif
+    }
+    private var platformInLiveResize: Bool {
+        #if os(macOS)
+        return window?.inLiveResize == true
+        #else
+        return false
+        #endif
     }
 
     /// Deterministic host-time entry point for a replay, trace, or offscreen comparison.
@@ -485,7 +633,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         let returning = followPending
         followPending = false
         if returning { interaction.resume() }
-        let backingScale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let backingScale = platformBackingScale
         let requestedRenderScale = configuration.renderScale.isFinite ? configuration.renderScale : 1
         let renderScale = min(1,max(0.35,requestedRenderScale))
         let scale = backingScale * renderScale
@@ -493,7 +641,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // snapshot in a different one shifts the row's colour and brightness,
         // which is visible as a small change every time a row switches between
         // the baked bitmap and the live layer.
-        let displayColorSpace = (window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace ?? CGColorSpaceCreateDeviceRGB()
+        let displayColorSpace = platformDisplayColorSpace
         let needsReflow = layoutDirty || lastSize != bounds.size || scale != lastScale
         // AppKit sends a layout pass for every live-resize tick. Keep the
         // existing text shaping while the pointer is still resizing the
@@ -501,7 +649,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // avoids repeatedly throwing away an in-progress batch before the
         // text width has even settled, which otherwise makes the windowed
         // lyric surface the dominant main-thread cost during a drag.
-        let deferLiveResizeReflow = window?.inLiveResize == true
+        let deferLiveResizeReflow = platformInLiveResize
         // `reflowed` means a new generation started in this frame. A
         // continuation frame keeps the resize spring's current velocity.
         var reflowed = false
@@ -653,6 +801,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // Snapshot capture stays on the main thread. Keep only one row per view
         // in flight so repeated display ticks cannot build a blur backlog.
         var bakeBudget = groups.contains(where: \.isBlurBakePending) ? 0 : 1
+        // Without layer filters (iOS) every blurred row is a baked bitmap:
+        // rows are re-baked as their radius moves, during playback too, and
+        // blurred rows are baked below display scale because a blurred image
+        // has no detail to lose. This keeps the GPU free of per-frame blur.
+        let bakesAllBlur = !platformSupportsLayerFilters
+        let bakeMode = configuration.bakeSettledBlur || bakesAllBlur
         var frames: [LyricsGroupFrame] = []
         var leadingXs: [Double] = []
         for (i,group) in groups.enumerated() {
@@ -846,7 +1000,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // before snapping back.
             // Settled-blur mode rejects rasterization whenever this row has blur,
             // so don't walk its glyph tree to compute a result that will be unused.
-            let canRasterize = !(configuration.bakeSettledBlur && blur > 0.01)
+            let canRasterize = !(bakeMode && blur > 0.01)
                 && group.isVisible
                 && !active
                 && !presentationActive
@@ -873,12 +1027,16 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
                 && !highlightHold
                 && !parallelHighlight
                 && !seek
-                && !entryMotionActive
+                // The entry animation lasts until every row of the song has
+                // settled. Without a live filter, waiting for it would leave
+                // the visible rows sharp for seconds; their own content being
+                // static (checked below) is what a bake actually needs.
+                && (bakesAllBlur || !entryMotionActive)
                 && !group.isReflowing
-                && group.blur.settled(now)
-                && !clock.isPlaying
+                && (bakesAllBlur || group.blur.settled(now))
+                && (bakesAllBlur || !clock.isPlaying)
                 && blur > 0.01
-                && configuration.bakeSettledBlur
+                && bakeMode
                 // A hovered row would bake the hover tint into the bitmap and
                 // outlive the pointer, so leave it on the live path.
                 && !group.isHovered
@@ -891,7 +1049,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // screen. A rasterized row that is not baked still draws its live
             // subtree, so that subtree has to stay current for the unfreeze to be
             // seamless.
-            let contentIsFrozenOnScreen = configuration.bakeSettledBlur
+            let contentIsFrozenOnScreen = bakeMode
                 ? group.isBlurBaked
                 : group.isRasterized
             let canReuseRasterizedContent = contentIsFrozenOnScreen
@@ -946,8 +1104,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // Never bake intermediate blur radii. The transition stays on the
             // live filter, and the settled-row guard plus one-row budget make
             // baking lazy without stacking synchronous rasterization work.
+            let bakeScale = bakesAllBlur && blur >= 1 ? max(1, backingScale*0.5) : backingScale
             if canBake, bakeBudget > 0,
-               group.bakeBlur(radius: blur, scale: backingScale, renderScale: renderScale, context: imageContext, colorSpace: displayColorSpace, tolerance: 0.12) {
+               group.bakeBlur(radius: blur, scale: bakeScale, renderScale: renderScale, context: imageContext, colorSpace: displayColorSpace, tolerance: bakesAllBlur ? 0.3 : 0.12) {
                 bakeBudget -= 1
             }
             // A row that is not baked must carry its blur as a live filter, and
@@ -955,7 +1114,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // applied radius, so deferring to the next frame would show one
             // unblurred frame whenever a row leaves the baked state (on every
             // focus change, and again when an exited row stops animating).
-            if !group.isBlurBaked {
+            if !group.isBlurBaked && !bakesAllBlur {
                 if blur > 0.01 && abs(blur - group.appliedBlur) > 0.001 {
                     if group.blurFilter == nil { group.blurFilter = CIFilter(name:"CIGaussianBlur") }
                     group.blurFilter?.setValue(blur,forKey:kCIInputRadiusKey)
@@ -973,7 +1132,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             // filter pass keeps the cache hot. In bake mode keep rasterization for
             // the filter-free static rows only — a baked row is a single image
             // already, and a row on its live filter must not be flattened too.
-            let rasterizeEligible = configuration.bakeSettledBlur
+            let rasterizeEligible = bakeMode
                 ? (canRasterize && !group.isBlurBaked && blur <= 0.01)
                 : canRasterize
             group.setRasterized(rasterizeEligible, scale: scale)
@@ -1395,15 +1554,18 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // overbleed and the area below the embedded window must stay inert.
         return groupIndex(at: point) != nil
     }
+    #if os(macOS)
     private func pointerIsInsideWindow(_ window: NSWindow) -> Bool {
         window.isVisible
             && !window.isMiniaturized
             && window.frame.contains(NSEvent.mouseLocation)
     }
+    #endif
     public func seekTime(forGroup index: Int) -> Double? {
         guard prepared.indices.contains(index) else { return nil }
         return max(0,prepared[index].source.main.range.start+configuration.timing.seekOffset)
     }
+    #if os(macOS)
     public override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         guard let window, event.window === window,
@@ -1434,6 +1596,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         }
         scroll(by:-event.scrollingDeltaY*(event.hasPreciseScrollingDeltas ? 1 : 50),hostTime:CACurrentMediaTime())
     }
+    #endif
     public func scroll(by delta: Double, hostTime: Double = CACurrentMediaTime()) {
         guard delta.isFinite else { return }
         setPointerInside(true,hostTime:hostTime)
@@ -1445,6 +1608,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         for group in groups { group.y.translate(translation) }
         wake()
     }
+    #if os(macOS)
     public override func updateTrackingAreas() {
         super.updateTrackingAreas(); trackingAreas.forEach(removeTrackingArea)
         // Do not use `.inVisibleRect`: SwiftUI's fullscreen mask/offset can
@@ -1452,6 +1616,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         // Row/window checks below still keep the visual hover effect strict.
         addTrackingArea(NSTrackingArea(rect:bounds,options:[.activeInActiveApp,.mouseEnteredAndExited,.mouseMoved],owner:self))
     }
+    #endif
     public func setPointerInside(_ inside: Bool, hostTime: Double = CACurrentMediaTime()) {
         let nextInside = inside && !isPointerInteractionSuppressed
         hoverInside = nextInside
@@ -1477,6 +1642,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
             reconcilePointerTracking(hostTime: hostTime)
         }
     }
+    #if os(macOS)
     public override func hitTest(_ point: NSPoint) -> NSView? {
         // Scrolling must remain possible in the whitespace around the last
         // visible row. Hover/click highlighting remains row-gated above, but
@@ -1535,8 +1701,106 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         guard prepared.indices.contains(sender.tag) else { return }
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(prepared[sender.tag].source.main.text,forType:.string)
     }
+    #else
+    public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        // Same gate as AppKit's hit test: the whole lyric column scrolls, while
+        // row-level highlighting stays gated by `pointerRegionContains`.
+        lyricViewportContains(point)
+    }
+    /// UIKit has no global pointer location to query; hover gestures deliver
+    /// the authoritative pointer state instead.
+    private func reconcilePointerTracking(hostTime: Double = CACurrentMediaTime()) {}
+
+    // MARK: Touch and pointer input
+
+    fileprivate func installTouchInteraction() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleHover(_:)))
+        addGestureRecognizer(tap); addGestureRecognizer(pan); addGestureRecognizer(hover)
+        contextMenuDelegate.view = self
+        addInteraction(UIContextMenuInteraction(delegate: contextMenuDelegate))
+    }
+    /// A tap on a row seeks to it, like a click on macOS.
+    @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        let point = recognizer.location(in: self)
+        guard pointerRegionContains(point),
+              let i = groupIndex(at: point),
+              let time = seekTime(forGroup: i)
+        else { return }
+        stopFling()
+        interaction.resume(); onSeek?(time); wake()
+    }
+    /// Dragging browses the lyrics the way a scroll wheel does on macOS; a
+    /// release with speed continues with UIScrollView's normal deceleration.
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        let now = CACurrentMediaTime()
+        switch recognizer.state {
+        case .began:
+            stopFling(exitPointer: false)
+            panTranslation = 0
+            setPointerInside(true, hostTime: now)
+        case .changed:
+            let translation = recognizer.translation(in: self).y
+            scroll(by: -(translation - panTranslation), hostTime: now)
+            panTranslation = translation
+        case .ended, .cancelled, .failed:
+            let velocity = -recognizer.velocity(in: self).y
+            if recognizer.state == .ended, abs(velocity) > 60 {
+                flingVelocity = velocity; flingLastHost = now; wake()
+            } else {
+                setPointerInside(false, hostTime: now)
+            }
+        default: break
+        }
+    }
+    /// iPad pointer hover mirrors the AppKit tracking area.
+    @objc private func handleHover(_ recognizer: UIHoverGestureRecognizer) {
+        let now = CACurrentMediaTime()
+        switch recognizer.state {
+        case .began, .changed:
+            let point = recognizer.location(in: self)
+            if pointerRegionContains(point) {
+                if !hoverInside { setPointerInside(true, hostTime: now) }
+                hoveredIndex = groupIndex(at: point)
+            } else if hoverInside {
+                setPointerInside(false, hostTime: now)
+            }
+        default:
+            if hoverInside { setPointerInside(false, hostTime: now) }
+        }
+    }
+    /// Advance an in-flight fling by one display frame.
+    fileprivate func advanceFling(_ now: Double) {
+        guard flingVelocity != 0, let last = flingLastHost else { return }
+        let dt = min(0.05, max(0, now - last))
+        flingLastHost = now
+        let before = interaction.offset
+        scroll(by: flingVelocity * dt, hostTime: now)
+        // UIScrollView.DecelerationRate.normal: 0.998 per millisecond.
+        flingVelocity *= pow(0.998, dt * 1000)
+        if abs(flingVelocity) < 20 || (dt > 0 && abs(interaction.offset - before) < 0.01) {
+            stopFling()
+        }
+    }
+    private func stopFling(exitPointer: Bool = true) {
+        guard flingVelocity != 0 else { return }
+        flingVelocity = 0; flingLastHost = nil
+        if exitPointer { setPointerInside(false) }
+    }
+    fileprivate func copyableText(at point: CGPoint) -> String? {
+        guard pointerRegionContains(point), let i = groupIndex(at: point), prepared.indices.contains(i) else { return nil }
+        return prepared[i].source.main.text
+    }
+    #endif
     public func snapshotImage(scale: Double = 2) -> CGImage? {
-        layoutSubtreeIfNeeded(); CATransaction.flush()
+        #if os(macOS)
+        layoutSubtreeIfNeeded()
+        #else
+        layoutIfNeeded()
+        #endif
+        CATransaction.flush()
         let w = max(1,Int(bounds.width*scale)), h = max(1,Int(bounds.height*scale))
         guard let context = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         let pixelBounds = CGRect(x:0,y:0,width:w,height:h)
@@ -1555,7 +1819,7 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
         func capture() -> CGImage? {
             guard let bitmap = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
             bitmap.scaleBy(x:scale,y:scale); bitmap.translateBy(x:0,y:bounds.height); bitmap.scaleBy(x:1,y:-1)
-            layer?.render(in:bitmap); return bitmap.makeImage()
+            hostLayer.render(in:bitmap); return bitmap.makeImage()
         }
         for group in visible {
             group.root.isHidden = false

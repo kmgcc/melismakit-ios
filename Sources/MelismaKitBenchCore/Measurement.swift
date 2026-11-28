@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Foundation
 import MelismaKit
 
@@ -50,11 +54,13 @@ public enum Measure {
     /// 装载计时：全新视图上先 decode，再 install，再补一帧稳态渲染。
     @MainActor
     public static func loadTiming(ttml: Data, width: Double, height: Double) throws -> LoadTiming {
+        #if os(macOS)
         _ = NSApplication.shared
+        #endif
         let decodeStart = CACurrentMediaTime()
         let document = try TTMLDecoder().decode(ttml)
         let installStart = CACurrentMediaTime()
-        let view = LyricsView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: width, height: height))
         view.automaticDisplayUpdates = false
         view.install(document: document, time: 0, playing: false, hostTime: 0)
         let renderStart = CACurrentMediaTime()
@@ -78,8 +84,10 @@ public enum Measure {
         width: Double,
         height: Double
     ) throws -> (view: LyricsView, frames: [LyricsFrame], stats: FrameStats) {
+        #if os(macOS)
         _ = NSApplication.shared
-        let view = LyricsView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        #endif
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: width, height: height))
         view.automaticDisplayUpdates = false
         try view.load(ttml: ttml, time: 0, playing: true, hostTime: 0)
         let total = Int(max(0, seconds) * fps)
