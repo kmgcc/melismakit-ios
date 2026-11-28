@@ -79,14 +79,14 @@
 | 符号 | 判定 | 上游位置 | 说明 |
 |---|---|---|---|
 | 主歌词行缩放 `0.97` 与 `alphaTarget = (scale-0.97)/0.03` | **派生** | `base.ts` (`SCALE_ASPECT = 97`)、`dom-slim/lyric-line.ts` | 相同的数值常量与归一化计算窗口 |
-| `GlyphCache`、字形/词/行/组图层栈、墨水通道合成、Core Image 滤镜、发光（glow）效果 | **独立** | — | 原生 CALayer 图层树；模糊半径引入了距离项，上游对应位置只有一个整数 `blurLevel` |
+| `GlyphCache`、字形/词/行/组图层栈、墨水通道合成、模糊烘焙（vImage）、发光（glow）效果 | **独立** | — | 原生 CALayer 图层树；模糊半径引入了距离项，上游对应位置只有一个整数 `blurLevel` |
 
 ### `LyricsView.swift`
 
 | 符号 | 判定 | 上游位置 | 说明 |
 |---|---|---|---|
 | 布局与图层栈参数 | **派生** | `base.ts` `calcLayout`；`base/layout.ts` `computeGroupPresentation` | `alignPosition 0.35`、缓冲 alpha `0.85`、`hidePassedLines` 位于 `interlude.anchor + 1`、伴唱行优先放置、`baseDelay 0.05` 伴随 `/= 1.05` 交错延迟、间奏点外边距 `fontSize*0.4` |
-| `install` / `load` / `clear` / `render` / DisplayLink / 尺寸重排版 / 增量布局、进场与唤醒动画、指针跟踪、`snapshotImage` | **独立** | — | 全程基于原生 `NSView` 生命周期，本项目独立实现 |
+| `install` / `load` / `clear` / `render` / DisplayLink / 尺寸重排版 / 增量布局、进场与唤醒动画、指针跟踪、`snapshotImage` | **独立** | — | 全程基于原生 `NSView` 生命周期，本项目独立实现；iOS 分支改为 `UIView` 生命周期 |
 | 伴唱展开曲线、模糊半径公式 | **待考** | — | 上游使用另一组参数（`bgScale`、整数 `blurLevel`）；设计思路共通已确证，具体公式待考 |
 
 ## 直接验证项目的双边代码对照证据

@@ -23,7 +23,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ## 依赖
 
-本包使用 macOS 自带的 AppKit、Core Text、Core Animation、Core Image、Foundation、NaturalLanguage 与 SwiftUI。`MotionTests` 含一个独立编写的闭式测试预言机（test oracle），依据 Pushkine 弹簧求解器的行为编写；测试注释记录了 MIT 来源。
+本包使用 iOS 自带的 UIKit、Accelerate、Core Text、Core Animation、Foundation、NaturalLanguage 与 SwiftUI。`MotionTests` 含一个独立编写的闭式测试预言机（test oracle），依据 Pushkine 弹簧求解器的行为编写；测试注释记录了 MIT 来源。
 
 ## 资源文件
 
@@ -39,7 +39,7 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 | 作者 / 权利人 | 姓名，或标明 "generated"（自动生成） |
 | 许可证 | SPDX 标识符，或注明 "由 <权利人> 于 <日期> 授权许可" |
 | 引入者 / 日期 | 引入人及具体日期 |
-| 引入原因 | 依赖该资产的具体测试或 Demo 场景 |
+| 引入原因 | 依赖该资产的具体测试场景 |
 
 若资产为真实歌曲的歌词，请说明该资产对应的测试目的。
 ```

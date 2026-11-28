@@ -4,7 +4,29 @@
 
 ## [Unreleased]
 
+本仓库从这里起成为 MelismaKit 的 iOS 专用分支，版本号独立于 macOS 版。
+
 ### 新增
+
+- iOS / iPadOS 18 支持：`LyricsView` 是 `UIView`，`MelismaKitViewRepresentable` 是 `UIViewRepresentable`。
+- 模糊行一律烘焙成位图，播放中也一样；半径变化时异步重烘焙，并以 0.2 秒交叉淡入。模糊用 vImage 三次盒式卷积逼近高斯，σ 与 `CIGaussianBlur` 一致。
+- 重音辉光由字形轮廓投射的图层阴影绘制。
+- 触控交互：轻点跳转、拖动浏览带减速、长按复制，iPad 指针悬停。
+- 场景进入后台、视图隐藏或移出窗口时停止显示刷新。
+- iOS 渲染测试与模糊精度测试；CI 改为在 iOS 模拟器上运行。
+
+### 移除
+
+- AppKit 代码路径与 macOS 平台支持。
+- `MelismaKitDemo`、`MelismaKitProbe`、`MelismaKitBench`、`MelismaKitParity` 与 `script/`，它们继续在 macOS 版仓库中维护。
+- `LyricsConfiguration.bakeSettledBlur`：iOS 没有实时滤镜路径，模糊总是烘焙。
+
+### 修复
+
+- `snapshotImage` 在设置了 `backdropColor` 时只导出背景色。
+- `snapshotImage` 对已烘焙的行重复模糊。
+
+### 变更（继承自 macOS 版）
 
 - 位置弹簧优先使用 `springDuration` 与 `springBounce`，默认 `0.55` 与 `0.75`；`positionSpring` 保留为底层覆盖。
 

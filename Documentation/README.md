@@ -15,7 +15,7 @@ MelismaKit 的文档按读者分成三组。
 | 文档 | 内容 |
 |---|---|
 | [架构](ARCHITECTURE.md) | 解码、计时、排版、图层、动效与渲染契约 |
-| [测试指南](TESTING.md) | XCTest、Demo、Probe、Bench、语料库与 CI |
+| [测试指南](TESTING.md) | XCTest、渲染预览、语料库与 CI |
 | [性能](PERFORMANCE.md) | 参考测量、复现命令与阈值 |
 | [贡献指南](../CONTRIBUTING.md) | 开发环境、约定、提交、PR 与发布 |
 

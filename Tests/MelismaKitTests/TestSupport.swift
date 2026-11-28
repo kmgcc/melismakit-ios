@@ -1,9 +1,6 @@
 import CoreGraphics
 import CoreText
 import Foundation
-#if os(macOS)
-import AppKit
-#else
 import UIKit
 /// Lets the shared tests spell view frames the AppKit way on every platform.
 typealias NSRect = CGRect
@@ -13,15 +10,10 @@ extension UIView {
     /// AppKit's resize entry point, so resize tests read the same on iOS.
     func setFrameSize(_ size: CGSize) { frame.size = size }
 }
-#endif
 
 /// Whether `family` is installed, on either platform.
 func fontFamilyAvailable(_ family: String) -> Bool {
-    #if os(macOS)
-    return NSFontManager.shared.availableMembers(ofFontFamily: family) != nil
-    #else
     return !UIFont.fontNames(forFamilyName: family).isEmpty
-    #endif
 }
 
 /// The device-RGB components of one pixel, with `y` counted from the top row.

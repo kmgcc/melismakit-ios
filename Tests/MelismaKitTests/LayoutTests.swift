@@ -1,6 +1,3 @@
-#if os(macOS)
-import AppKit
-#endif
 import XCTest
 @testable import MelismaKit
 
@@ -134,11 +131,11 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(path.position(at:2),45); XCTAssertEqual(path.position(at:3),45); XCTAssertEqual(path.position(at:5),100)
     }
     @MainActor func testResizeDoesNotResetTimelineOrJumpGroupPosition() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='5s'>Watch </span><span begin='5s' end='12s'>the stars moving across the sky</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
         for i in 0...600 { view.render(at:Double(i)/120) }
         let before = view.render(at:5)
-        view.setFrameSize(NSSize(width:390,height:600))
+        view.frame.size = CGSize(width:390,height:600)
         let after = view.render(at:5)
         XCTAssertEqual(after.timeline,before.timeline)
         XCTAssertEqual(after.groups[0].y,before.groups[0].y,accuracy:0.001)
@@ -146,11 +143,11 @@ final class LayoutTests: XCTestCase {
         let steady = view.render(at:5.1); XCTAssertEqual(steady.layoutCount,after.layoutCount)
     }
     @MainActor func testResizeUsesGentleReflowForWrappedLine() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='12s'><span begin='1s' end='12s'>Watch the stars moving across the sky tonight</span></p><p begin='12s' end='20s'>Next line</p></div></body></tt>".utf8),playing:true,hostTime:0)
         for i in 0...600 { _ = view.render(at:Double(i)/120) }
         let before = view.render(at:5)
-        view.setFrameSize(NSSize(width:390,height:600))
+        view.frame.size = CGSize(width:390,height:600)
         let atResize = view.render(at:5)
         let first = view.render(at:5.08)
         let second = view.render(at:5.18)
@@ -167,7 +164,7 @@ final class LayoutTests: XCTestCase {
         }
     }
     @MainActor func testInvalidReloadPreservesSurface() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         let valid = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Keep me</p></div></body></tt>".utf8)
         try view.load(ttml:valid,hostTime:0)
         let before = view.document
@@ -175,7 +172,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(view.document,before)
     }
     @MainActor func testClearRemovesDocumentAndStopsAutomaticUpdates() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720))
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.automaticDisplayUpdates = false
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='3s'>Clear me</p></div></body></tt>".utf8),playing:true,hostTime:0)
         XCTAssertNotNil(view.document)
@@ -186,7 +183,7 @@ final class LayoutTests: XCTestCase {
     }
     @MainActor func testInterludeDotLayersReappearAfterClearAndReload() throws {
         let data = Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='8s' end='10s'>First</p><p begin='15s' end='17s'>Second</p></div></body></tt>".utf8)
-        let view = LyricsView(frame: NSRect(x: 0, y: 0, width: 760, height: 720))
+        let view = LyricsView(frame: CGRect(x: 0, y: 0, width: 760, height: 720))
         view.automaticDisplayUpdates = false
         view.configuration.timing.enabled = false
         try view.load(ttml: data, playing: true, hostTime: 0)
@@ -201,7 +198,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(view.areInterludeDotLayersVisible)
     }
     @MainActor func testPlayingViewAdvancesFromHostClockAndPauseFreezes() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720))
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720))
         view.automaticDisplayUpdates = false
         try view.load(
             ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='0s' end='10s'><span begin='0s' end='10s'>Moving</span></p></div></body></tt>".utf8),
@@ -226,7 +223,7 @@ final class LayoutTests: XCTestCase {
         XCTAssertEqual(resumed.timeline.time,5,accuracy:0.0001)
     }
     @MainActor func testClickUsesSourceNotVisualAdvance() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.timing.trackOffset = 0.5
         view.configuration.timing.seekOffset = 0.5
         view.configuration.timing.globalAdvance = 0.2
@@ -276,7 +273,7 @@ final class LayoutTests: XCTestCase {
     }
 
     @MainActor func testNoPerFrameTextLayoutAndBoundedGlyphCache() throws {
-        let view = LyricsView(frame:NSRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
+        let view = LyricsView(frame:CGRect(x:0,y:0,width:760,height:720)); view.automaticDisplayUpdates = false
         view.configuration.cacheBudgetBytes = 1024*1024
         try view.load(ttml:Data("<tt xmlns='http://www.w3.org/ns/ttml'><body><div><p begin='1s' end='8s'><span begin='1s' end='8s'>天空 👩🏽‍🚀 é ffi</span></p></div></body></tt>".utf8),playing:true,hostTime:0)
         let count = view.lastFrame!.layoutCount

@@ -1,6 +1,6 @@
 # 架构
 
-MelismaKit 是一个 AppKit 组件。它把一份 TTML 歌词变成一组随时间变化的 Core Animation 图层，并把播放时钟的所有权留给宿主。本文说明数据如何流动、状态归谁所有，以及哪些设计是刻意保留的。
+MelismaKit for iOS 是一个 UIKit 组件。它把一份 TTML 歌词变成一组随时间变化的 Core Animation 图层，并把播放时钟的所有权留给宿主。本文说明数据如何流动、状态归谁所有，以及哪些设计是刻意保留的。
 
 ## 1. 模块
 
@@ -8,14 +8,10 @@ MelismaKit 是一个 AppKit 组件。它把一份 TTML 歌词变成一组随时�
 |---|---|
 | `MelismaKit` | 解码、值模型、计时、排版、图层、动效、交互、API |
 | `MelismaKitSwiftUI` | `MelismaKitViewRepresentable`，负责挂载 |
-| `MelismaKitDemo` | AppKit 示例应用，覆盖逐字、逐行、辉光、对唱/Ruby、伴唱 |
-| `MelismaKitProbe` | 确定性渲染探针，输出帧耗时与缓存统计 |
-| `MelismaKitBench` | 装载与稳态帧耗时基准，支持 JSON 与语料库校验 |
-| `MelismaKitBenchCore` | Bench/Probe 共用的测量与合成 TTML 生成 |
-| `MelismaKitParity` | 与上游渲染行为对照的诊断工具 |
+| `MelismaKitBenchCore` | 测试用的合成 TTML 生成器（与 macOS 版 Bench 同一份） |
 | `MelismaKitTests` | XCTest 单元与回归测试 |
 
-`MelismaKit` 的依赖限于系统框架；`MelismaKitSwiftUI` 依赖 `MelismaKit` 与系统 SwiftUI。
+Demo、Probe、Bench 与 Parity 只在 macOS 版仓库中提供。`MelismaKit` 的依赖限于系统框架；`MelismaKitSwiftUI` 依赖 `MelismaKit` 与系统 SwiftUI。
 
 ## 2. 数据流
 
@@ -37,7 +33,7 @@ TTML Data
   ├─ TextLayoutEngine（Core Text）
   │    └─ 行、词、字形、Ruby、翻译的几何
   │
-  └─ LayerRenderer（Core Animation + Core Image）
+  └─ LayerRenderer（Core Animation + vImage）
        └─ Group → Line → Word → Glyph 图层树
             └─ CADisplayLink 驱动
 ```
@@ -98,7 +94,7 @@ GroupLayers
 
 - 每组对应一个主行，可能带一个伴唱行。
 - 字形图层使用 mask 与预乘墨水渐变实现逐字扫亮。
-- 静止行的模糊可以烘焙进位图，把每帧重复的高斯合成降为一次。
+- iOS 不执行图层滤镜：模糊行一律烘焙成位图（vImage 三次盒式卷积逼近高斯），辉光是字形轮廓投射的图层阴影。
 - 字形缓存按字节预算裁剪；视口外的行会在 `pruneTransientCaches()` 时释放内容。
 
 ### 动效
@@ -135,7 +131,7 @@ GroupLayers
 这些是当前实现承诺的可观察行为，修改渲染器时需要保持或显式更新测试。
 
 - **并行前景**：同一组内并行演唱的前景行在整组结束前保持清晰与高亮；常规顺序行按焦点移动淡出。
-- **模糊**：状态变化时发布独立的滤镜参数；半径在 `motion.blurTransition` 内过渡；指针进入与手动浏览清除模糊；移出后按 `pointerExitDelay` 恢复。
+- **模糊**：状态变化时异步重烘焙该行，新旧位图以 0.2 秒交叉淡入；指针进入与手动浏览清除模糊；移出后按 `pointerExitDelay` 恢复。
 - **点击级联**：从首个可见行向下，以 `clickStagger` 逐行启动，包括点击行上方的行。
 - **Seek**：`seek: true` 立刻定位整个图层栈并取消排队的弹簧；点击歌词使用 `.cascade`，进度条拖动使用 `.immediate`。
 - **遮罩顺序**：空格归入相邻词的间隙；遮罩控制点严格保持文本空间顺序；时间倒流被钳制，文本顺序保持稳定。
@@ -151,9 +147,9 @@ GroupLayers
 
 - **视口有界**：物化范围限于视口与 overscan 内的行。
 - **缓存**：字体解析、文本度量与字形位图分级缓存。
-- **模糊烘焙**：静止行的模糊写入位图，render server 每帧直接复用。
+- **模糊烘焙**：模糊写入低于屏幕倍率的位图，render server 每帧直接复用，GPU 上没有逐帧高斯。
 - **增量重排**：窗口尺寸变化按帧预算分批处理，把同步布局的主线程占用控制在单帧预算内。
-- **按需刷新**：视图移出屏幕、最小化或隐藏时停止 DisplayLink；暂停且动画结束时同样收敛。
+- **按需刷新**：视图隐藏、移出窗口或场景进入后台时停止 DisplayLink；暂停且动画结束时同样收敛。
 - **可调质量**：`renderScale` 控制 glyph mask 分辨率，`fpsCap` 控制刷新率，`cacheBudgetBytes` 控制缓存上限。
 
 性能数字与测量方法见 [PERFORMANCE.md](PERFORMANCE.md)。

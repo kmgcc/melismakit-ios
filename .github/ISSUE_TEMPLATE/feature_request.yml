@@ -41,7 +41,7 @@ body:
         - 动效 / 渲染
         - 配置 / API
         - 性能
-        - Demo / Probe / Bench
+        - 测试
         - 文档
     validations:
       required: true

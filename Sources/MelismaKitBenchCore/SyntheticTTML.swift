@@ -2,8 +2,8 @@ import Foundation
 
 /// 确定性合成 TTML 生成器。
 ///
-/// 本模块供 `MelismaKitBench` 与 `MelismaKitProbe` 共用，保证两个工具的测量口径
-/// 完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
+/// 测试用的合成语料，与 macOS 版 MelismaKit 的 Bench / Probe 使用同一份生成器，
+/// 输出完全一致。所有生成内容都是**确定性**的：没有时间戳、没有随机数，同一输入永远
 /// 产出字节一致的结果 —— 这是 `Fixtures/SHA256SUMS.txt` 清单可复现的前提。
 ///
 /// 歌词文本全部为原创占位内容，遵循 `Documentation/LICENSING.md` 的资产政策

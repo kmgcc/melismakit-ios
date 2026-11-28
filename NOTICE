@@ -39,7 +39,8 @@ timing, layout, motion, and interaction behavior; the native renderer, the XML
 decoder, the layout engine, and the value model are original work.
 
 The material has been modified: it was translated from TypeScript to Swift and
-adapted to AppKit, Core Text, and Core Animation. MelismaKit is an independent
+adapted to AppKit, Core Text, and Core Animation, and in this iOS fork to
+UIKit. MelismaKit is an independent
 project maintained by its own contributors; AMLL is maintained by its authors.
 
 A symbol-by-symbol derivation list, including the items marked as pending
@@ -69,17 +70,16 @@ compatible with AGPL-3.0-only.
 Platform frameworks
 --------------------------------------------------------------------------------
 
-AppKit, UIKit, Accelerate, Core Text, Core Animation, Core Image, Foundation,
-NaturalLanguage, and SwiftUI are platform libraries supplied by Apple and linked
+UIKit, Accelerate, Core Text, Core Animation, Foundation, NaturalLanguage, and
+SwiftUI are platform libraries supplied by Apple and linked
 against at build time.
 
 --------------------------------------------------------------------------------
 Fixtures and assets
 --------------------------------------------------------------------------------
 
-The TTML files under Sources/MelismaKitDemo/Resources and
-Tests/MelismaKitTests/Fixtures are original synthetic lyrics written for this
-project's tests and demo.
+The TTML files under Fixtures/Showcase and Tests/MelismaKitTests/Fixtures are
+original synthetic lyrics written for this project's tests.
 
 Third-party lyrics, artwork, audio, and other assets may be added once their
 source and license are recorded in Documentation/LICENSING.md.

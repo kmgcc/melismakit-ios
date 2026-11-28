@@ -1,6 +1,6 @@
 # 接入指南
 
-本文面向第一次把 MelismaKit 放进 macOS 或 iOS 应用的开发者。它说明组件与宿主的职责边界、推荐生命周期、时钟契约，以及几个容易接错的细节。
+本文面向第一次把 MelismaKit 放进 iOS / iPadOS 应用的开发者。它说明组件与宿主的职责边界、推荐生命周期、时钟契约，以及几个容易接错的细节。
 
 ## 1. 边界
 
@@ -25,15 +25,15 @@ MelismaKit 的输入限于值类型、配置对象、`onSeek` 与 `synchronize`�
                  └─ clear() 或 releaseRenderingResources()  ← 移除
 ```
 
-`LyricsView` 是 `@MainActor` 的 `NSView`（iOS 上为 `UIView`）。在主线程创建、配置、加载与同步。解析可以在后台完成，安装必须回到主线程。
+`LyricsView` 是 `@MainActor` 的 `UIView`。在主线程创建、配置、加载与同步。解析可以在后台完成，安装必须回到主线程。
 
 ## 3. 创建与挂载
 
-### AppKit
+### UIKit
 
 ```swift
 @MainActor
-final class LyricsPanelController: NSViewController {
+final class LyricsViewController: UIViewController {
     let lyrics = LyricsView(frame: .zero)
 
     override func loadView() {
@@ -42,7 +42,7 @@ final class LyricsPanelController: NSViewController {
 }
 ```
 
-`LyricsView` 的内容尺寸由外部约束决定；它填满 Auto Layout 或父视图给它的 bounds。请显式设置宽高约束，或在 `viewDidLayout` 中设置 frame。
+`LyricsView` 的内容尺寸由外部约束决定；它填满 Auto Layout 或父视图给它的 bounds。请显式设置宽高约束，或在 `viewDidLayoutSubviews` 中设置 frame。
 
 ### SwiftUI
 

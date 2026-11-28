@@ -62,7 +62,6 @@
 | `glow` | `Bool` | `true` | 重音辉光 |
 | `glowRadiusScale` | `Double` | `1` | 辉光半径倍率 |
 | `blur` | `Bool` | `true` | 焦点之外的行模糊 |
-| `bakeSettledBlur` | `Bool` | `true` | 把静止行的模糊烘焙进位图，把每帧高斯合成降为一次 |
 | `scale` | `Bool` | `true` | 焦点行的缩放差异 |
 | `spring` | `Bool` | `true` | 使用弹簧滚动；关闭时使用直接定位 |
 
@@ -268,7 +267,6 @@ configuration.blur = false
 configuration.glow = false
 configuration.emphasis = false
 configuration.spring = false
-configuration.bakeSettledBlur = true
 configuration.renderScale = 0.7
 configuration.fpsCap = 60
 configuration.cacheBudgetBytes = 3 * 1024 * 1024

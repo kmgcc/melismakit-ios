@@ -1,8 +1,4 @@
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 import MelismaKit
 import SwiftUI
 
@@ -27,17 +23,6 @@ public struct MelismaKitViewRepresentable {
     }
 }
 
-#if os(macOS)
-extension MelismaKitViewRepresentable: NSViewRepresentable {
-    public typealias NSViewType = LyricsView
-
-    public func makeNSView(context: Context) -> LyricsView {
-        view
-    }
-
-    public func updateNSView(_ nsView: LyricsView, context: Context) {}
-}
-#else
 extension MelismaKitViewRepresentable: UIViewRepresentable {
     public typealias UIViewType = LyricsView
 
@@ -47,4 +32,3 @@ extension MelismaKitViewRepresentable: UIViewRepresentable {
 
     public func updateUIView(_ uiView: LyricsView, context: Context) {}
 }
-#endif

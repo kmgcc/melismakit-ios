@@ -1,10 +1,12 @@
-# MelismaKit
+# MelismaKit for iOS
 
-> macOS 与 iOS / iPadOS 上的原生逐字歌词渲染组件。
+> iOS / iPadOS 上的原生逐字歌词渲染组件。
+
+这是 [MelismaKit](https://github.com/kmgcc/melismakit) 的 iOS 专用分支，保留完整的 git 历史，去掉了 AppKit 代码路径和 macOS 工具，只面向 UIKit 与 SwiftUI。macOS 版继续在原仓库维护。
 
 MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我们的应用中剥离，成为独立的歌词项目。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
 
-歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 AppKit、Core Text 与 Core Animation 上。
+歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 UIKit、Core Text 与 Core Animation 上。
 
 ![MelismaKit 渲染对唱歌词：注音、罗马音、翻译与逐字高亮](Documentation/images/hero.png)
 
@@ -14,8 +16,9 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 - **多语言排版**：Core Text 负责 CJK、拉丁、RTL、Emoji 与组合字符的排版；支持 Ruby 注音、翻译与罗马音。
 - **原生动效**：弹簧滚动、模糊、重音缩放、辉光、卡拉 OK 遮罩、间奏呼吸点与入场/退场。
 - **强类型配置**：字体、调色板、对齐、图层混合、渲染质量、帧率与动效参数都通过值类型配置。
-- **两种挂载方式**：AppKit / UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
-- **可验证**：内置 Demo、确定性 Probe、性能基准与可复现的合成 TTML 语料库。
+- **两种挂载方式**：UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
+- **触控交互**：轻点跳转、拖动浏览带减速、长按复制，iPad 指针悬停。
+- **可验证**：iOS 模拟器上的单元测试、渲染测试与可复现的合成 TTML 语料库。
 
 | | |
 |---|---|
@@ -26,11 +29,12 @@ MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我�
 
 ## 系统要求
 
-- macOS 15 或 iOS / iPadOS 18 及以上
+- iOS / iPadOS 18 及以上
 - Swift 6.1 或更高版本的兼容工具链（包使用 Swift 5 语言模式）
-- `LyricsView` 在 macOS 上是 `NSView`，在 iOS 上是 `UIView`；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
+- `LyricsView` 是 `UIView`；SwiftUI 支持由 `MelismaKitSwiftUI` 产物提供
+- ProMotion iPhone 需要宿主在 Info.plist 中设置 `CADisableMinimumFrameDurationOnPhone` 才能超过 60 Hz
 
-### iOS 上的差异
+### 与 macOS 版的渲染差异
 
 iOS 的 Core Animation 不执行图层滤镜，渲染路径因此有三处不同：
 
@@ -38,15 +42,13 @@ iOS 的 Core Animation 不执行图层滤镜，渲染路径因此有三处不同
 - **辉光**：由字形轮廓投射的图层阴影绘制，按普通混合叠加；macOS 为加法混合。
 - **行混合模式**：`blendMode` 与 `channelBlend` 的 plus-lighter / plus-darker 在 iOS 上按普通混合呈现。
 
-交互对应为：轻点歌词行跳转，拖动浏览并带减速滚动，长按复制，iPad 指针悬停与 macOS 悬停一致。ProMotion iPhone 需要宿主在 Info.plist 中设置 `CADisableMinimumFrameDurationOnPhone` 才能超过 60 Hz。Demo、Probe、Bench 与 Parity 工具仍只支持 macOS。
-
 ## 安装
 
 在 `Package.swift` 中添加依赖：
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/kmgcc/melismakit.git", from: "0.3.0")
+    .package(url: "https://github.com/kmgcc/melismakit-ios.git", branch: "main")
 ]
 ```
 
@@ -56,13 +58,13 @@ dependencies: [
 .target(
     name: "YourApp",
     dependencies: [
-        .product(name: "MelismaKit", package: "melismakit"),
-        .product(name: "MelismaKitSwiftUI", package: "melismakit")
+        .product(name: "MelismaKit", package: "melismakit-ios"),
+        .product(name: "MelismaKitSwiftUI", package: "melismakit-ios")
     ]
 )
 ```
 
-在 Xcode 中：**File → Add Package Dependencies…**，输入仓库地址，选择版本规则，然后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。只使用 AppKit 时，链接 `MelismaKit` 即可。
+在 Xcode 中：**File → Add Package Dependencies…**，输入仓库地址，选择版本规则，然后勾选 `MelismaKit` 与 `MelismaKitSwiftUI`。只使用 UIKit 时，链接 `MelismaKit` 即可。
 
 ## 快速接入
 
@@ -110,14 +112,14 @@ struct LyricsPanel: View {
 }
 ```
 
-### AppKit
+### UIKit
 
 ```swift
-import AppKit
 import MelismaKit
+import UIKit
 
 @MainActor
-final class LyricsPanelController: NSViewController {
+final class LyricsViewController: UIViewController {
     let lyrics = LyricsView(frame: .zero)
 
     override func loadView() {
@@ -198,11 +200,11 @@ view.configuration = configuration
 ## 生命周期与性能
 
 - 每个可见歌词区域持有一个 `LyricsView`；同一区域只保留一套渲染状态。
-- 视图移出屏幕或窗口被遮挡时，把 `automaticDisplayUpdates` 设为 `false`；重新出现时设为 `true`，必要时调用 `prepareWakeEntryAnimation()`。
+- 视图隐藏、移出窗口或场景进入后台时，显示刷新自动暂停；回到前台时恢复。需要手动控制时，用 `automaticDisplayUpdates`，必要时调用 `prepareWakeEntryAnimation()`。
 - 彻底移除视图前调用 `releaseRenderingResources()`。
 - 长时间运行或进入后台时，可调用 `pruneTransientCaches()` 释放视口外的字形缓存。
-- 全屏封面模糊、多层合成场景可以用 `setPointerInteractionSuppressed(_:)`，让浮层接管指针事件。
-- 高分辨率屏幕可以降低 `renderScale`，或用 `fpsCap` 限制刷新率；先用 Probe/Bench 测量，再决定取舍。
+- 全屏封面模糊、多层合成场景可以用 `setPointerInteractionSuppressed(_:)`，让浮层接管触控与指针事件。
+- 可以降低 `renderScale`，或用 `fpsCap` 限制刷新率；先在真机上用 Instruments 测量，再决定取舍。
 
 更完整的生命周期说明见 [接入指南](Documentation/INTEGRATION.md)，性能数据与测量方法见 [性能](Documentation/PERFORMANCE.md)。
 
@@ -215,23 +217,13 @@ view.configuration = configuration
 - 支持 iTunes / AMLL 扩展命名空间中的常用元数据字段。
 - LRC、YRC、ASS 等格式可以先转换为 TTML，或自行构造 `LyricsDocument` 后调用 `install(document:)`。
 
-## Demo、探针与基准
+## 测试
 
 ```sh
-# AppKit Demo（内置逐字、逐行、辉光、对唱/Ruby、伴唱样本）
-swift run MelismaKitDemo
-
-# 打开外部 TTML
-swift run MelismaKitDemo --ttml /path/to/lyrics.ttml
-
-# 确定性渲染，输出帧耗时与缓存统计
-swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/probe 10 760 720 --paused
-
-# 装载与帧耗时基准
-swift run -c release MelismaKitBench --scale 120
+xcodebuild test -scheme MelismaKit-Package -destination 'platform=iOS Simulator,name=<设备名>'
 ```
 
-Demo 支持用 `--library-root` 扫描包含 `Tracks/<track>/lyrics.ttml` 的目录。
+设置 `TEST_RUNNER_MELISMA_PREVIEW_DIR=/某个目录` 后，渲染测试会把画面导出成 PNG，便于目视检查。Demo、Probe、Bench 与 Parity 工具只在 macOS 版仓库中提供。
 
 ## 更新
 
@@ -243,12 +235,7 @@ swift package update MelismaKit
 
 Xcode：**File → Packages → Update to Latest Package Versions**。
 
-版本规则：
-
-- 标签使用 `vX.Y.Z`，从 `v0.2.0` 起为 annotated tag。
-- `0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。
-- 需要完全可复现的构建时，用 `.exact("0.3.0")` 或在 `Package.resolved` 中固定 revision。
-- 每个版本的变更记录见 [CHANGELOG.md](CHANGELOG.md) 与 [GitHub Releases](https://github.com/kmgcc/melismakit/releases)。
+本仓库目前跟随 `main` 分支；首个标签发布后再改用版本规则。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 架构与贡献
 
@@ -265,8 +252,8 @@ MelismaKit 的职责是歌词渲染。曲库、音频播放、歌词抓取、封
 | [接入指南](Documentation/INTEGRATION.md) | 生命周期、时钟、Seek、SwiftUI 边界与多 surface |
 | [配置参考](Documentation/CONFIGURATION.md) | 全部配置项、默认值、枚举与常用组合 |
 | [架构](Documentation/ARCHITECTURE.md) | 解码、计时、排版、图层与性能设计 |
-| [性能](Documentation/PERFORMANCE.md) | 参考测量、复现命令与 CI 阈值 |
-| [测试指南](Documentation/TESTING.md) | 单元测试、Demo、Probe、Bench 与视觉检查 |
+| [性能](Documentation/PERFORMANCE.md) | macOS 版的参考测量与方法 |
+| [测试指南](Documentation/TESTING.md) | 单元测试与视觉检查 |
 | [贡献指南](CONTRIBUTING.md) | 开发环境、提交规范、PR 与发布流程 |
 | [变更记录](CHANGELOG.md) | 版本历史 |
 | [许可证](Documentation/LICENSING.md) | AGPL 3.0 与第三方归属 |

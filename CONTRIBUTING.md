@@ -1,6 +1,6 @@
 # 贡献指南
 
-MelismaKit 的目标是成为一个可以独立接入、独立维护的 macOS 与 iOS 歌词组件。欢迎修 bug、补测试、改文档、提性能、扩展渲染能力。
+本仓库是 MelismaKit 的 iOS 专用分支，目标是成为一个可以独立接入、独立维护的 iOS / iPadOS 歌词组件。macOS 相关的改动请提交到 [MelismaKit](https://github.com/kmgcc/melismakit)。欢迎修 bug、补测试、改文档、提性能、扩展渲染能力。
 
 ## 1. 先确认边界
 
@@ -16,34 +16,28 @@ MelismaKit 专注歌词渲染。以下能力由宿主或其他项目提供：
 
 ## 2. 开发环境
 
-- macOS 15 或更高版本
-- Xcode 26 或兼容的 Swift 6.1+ 工具链
-- 依赖限于 macOS 自带框架；开发环境使用 Xcode 与 Swift 工具链
+- macOS 15 或更高版本，Xcode 26 或兼容的 Swift 6.1+ 工具链
+- 至少一个 iOS 18 以上的模拟器
+- 依赖限于 iOS 自带框架
 
 ```sh
-git clone https://github.com/kmgcc/melismakit.git
-cd melismakit
-swift build
-swift test
-swift run MelismaKitDemo
+git clone https://github.com/kmgcc/melismakit-ios.git
+cd melismakit-ios
+xcodebuild build -scheme MelismaKit-Package -destination 'generic/platform=iOS Simulator'
 ```
 
-Demo 是 AppKit 应用，必须在有窗口会话的 macOS 上运行。Probe 与 Bench 支持命令行运行。
+这是纯 iOS 包，`swift build` 与 `swift test` 在 Mac 主机上不可用，构建和测试都通过 `xcodebuild` 指定 iOS 目标。
 
 ## 3. 仓库结构
 
 ```text
 Sources/MelismaKit/           核心渲染、解码、布局、动效、API
 Sources/MelismaKitSwiftUI/    SwiftUI 挂载层
-Sources/MelismaKitDemo/       AppKit 示例
-Sources/MelismaKitProbe/      确定性渲染探针
-Sources/MelismaKitBench/      性能基准 CLI
-Sources/MelismaKitBenchCore/  测量与合成语料
-Sources/MelismaKitParity/     上游行为对照工具
+Sources/MelismaKitBenchCore/  测试用合成语料
 Tests/MelismaKitTests/        XCTest
 Fixtures/                     可复现的合成 TTML 语料库
+Fixtures/Showcase/            渲染测试用的示例歌词
 Documentation/                文档
-script/                       基准门禁、截图与辅助脚本
 ```
 
 ## 4. 测试
@@ -51,28 +45,18 @@ script/                       基准门禁、截图与辅助脚本
 提交前至少运行：
 
 ```sh
-swift build --configuration debug -Xswiftc -warnings-as-errors
-swift test --configuration debug
+xcodebuild test -scheme MelismaKit-Package -destination 'platform=iOS Simulator,name=<设备名>'
 ```
 
-改动渲染层或平台相关代码时，再在 iOS 模拟器上跑一遍。Demo 的资源包无法为 iOS 签名，所以需要一个只包含测试目标的本地 scheme（`.swiftpm` 已被忽略，可自行在 `.swiftpm/xcode/xcshareddata/xcschemes/` 下创建 `MelismaKitTests`）：
+改视觉行为时，导出渲染测试的画面，并附上同一输入的前后截图：
 
 ```sh
-xcodebuild test -scheme MelismaKitTests -destination 'platform=iOS Simulator,name=<设备名>'
+TEST_RUNNER_MELISMA_PREVIEW_DIR=/tmp/melisma-preview \
+  xcodebuild test -scheme MelismaKit-Package -destination 'platform=iOS Simulator,name=<设备名>' \
+  -only-testing:MelismaKitTests/IOSRenderingTests
 ```
 
-改性能相关代码时：
-
-```sh
-swift run -c release MelismaKitBench --scale 120 --json > /tmp/bench.json
-python3 script/bench_gate.py /tmp/bench.json
-```
-
-改视觉行为时，附上同一输入的前后截图/GIF，并运行：
-
-```sh
-swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/probe 10 760 720 --paused
-```
+改性能相关代码时，在真机上用 Instruments（Core Animation、Time Profiler）记录前后数字；模拟器的帧耗时不代表真机。
 
 测试的完整说明见 [测试指南](Documentation/TESTING.md)。
 
@@ -81,7 +65,7 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 - 使用 Swift 6.1 tools version，包保持 `swiftLanguageModes: [.v5]`。
 - 视图与 UI 状态在 `@MainActor`；纯值模型保持 `Sendable`。
 - 优先使用值类型和纯函数。组件只接收宿主传入的值、配置与回调。
-- 依赖保持在 macOS 自带框架内；系统框架够用时直接使用。
+- 依赖保持在 iOS 自带框架内；系统框架够用时直接使用。
 - 宿主接口保持为 `LyricsConfiguration` 与明确的视图方法；内部图层的 API 留在组件内部。需要新能力时先扩展配置或视图方法。
 - 日志使用 `OSLog`。
 - API 需要文档注释；参数单位、默认值和线程约束要写清楚。
@@ -117,11 +101,11 @@ swift run MelismaKitProbe Sources/MelismaKitDemo/Resources/complex.ttml /tmp/pro
 
 Bug 报告请包含：
 
-- macOS 与 Swift/Xcode 版本；
+- iOS 版本、设备型号（或模拟器）与 Xcode 版本；
 - 最小复现（TTML 片段、配置、视图尺寸）；
 - 期望行为与实际行为；
 - 如果是视觉问题，附截图或录屏；
-- 如果是性能问题，附 `MelismaKitBench` 或 Instruments 的相关数字。
+- 如果是性能问题，附 Instruments 的相关数字。
 
 ## 7. 发布
 
@@ -133,15 +117,15 @@ Bug 报告请包含：
 4. 打 annotated tag：
 
    ```sh
-   git tag -a v0.3.0 -m "MelismaKit v0.3.0"
+   git tag -a v0.1.0 -m "MelismaKit for iOS v0.1.0"
    git push origin main
-   git push origin v0.3.0
+   git push origin v0.1.0
    ```
 
 5. 在 GitHub 创建 Release，正文使用 `CHANGELOG.md` 对应段落，附上迁移说明与已知问题。
 6. 如果宿主使用远程依赖，提醒接入方更新 `Package.resolved` 并重新验证。
 
-版本规则：`0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。标签格式为 `vX.Y.Z`，从 `v0.2.0` 起使用 annotated tag。
+版本规则：`0.x` 阶段，破坏性 API 变更提升次版本号；补丁版本保持源代码兼容。标签格式为 `vX.Y.Z`，使用 annotated tag。本仓库的版本号独立于 macOS 版，从 `v0.1.0` 开始；继承的 `v0.2.x`、`v0.3.0` 标签属于分叉前的 MelismaKit。
 
 ## 8. 文档
 

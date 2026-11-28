@@ -1,14 +1,9 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
 // licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 import CoreText
 import QuartzCore
-import CoreImage
 import Accelerate
 
 extension LyricsColor {
@@ -97,27 +92,19 @@ final class GlyphLayers {
     private var inkKey: InkKey?
     private struct InkKey: Equatable { var base: LyricsColor; var high: LyricsColor; var baseAlpha: Double; var highAlpha: Double; var mode: LyricsBlendMode }
     let gradient = CAGradientLayer()
-    let glowBlur = CIFilter(name:"CIGaussianBlur")
     let placement: GlyphPlacement
     let padding: Double
     private var appliedGlowRadius = -1.0
     private var appliedGlowColor: LyricsColor?
-    private var glowFiltersInstalled = false
+    private var glowInstalled = false
     private var lastPosition = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
     private var lastScale = Double.nan
     private var lastGradientStart = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
     private var lastGradientEnd = CGPoint(x: CGFloat.nan, y: CGFloat.nan)
     private var lastGlowOpacity = -1.0
-    private var blendKey = ""
-    func updateBlend(active: Bool, config: LyricsConfiguration) {
-        let base = config.channelBlend.isExplicit ? (active ? config.channelBlend.current : config.channelBlend.inactive) : nil
-        let highlight = config.channelBlend.isExplicit ? config.channelBlend.highlight : nil
-        let key = "\(base?.rawValue ?? "normal")/\(highlight?.rawValue ?? "normal")"
-        guard key != blendKey else { return }; blendKey = key
-        // iOS ignores compositing filters; skip the allocation there.
-        guard platformSupportsLayerFilters else { return }
-        root.compositingFilter = blendFilter(base)
-    }
+    /// iOS ignores `compositingFilter`, so explicit channel blends composite
+    /// with normal blending. Ink colors still go through `compositeInk`.
+    func updateBlend(active: Bool, config: LyricsConfiguration) {}
     /// Glyph outlines in this layer's own (top-left) coordinate space. On iOS
     /// the emphasis glow is a layer shadow cast by this path: the layer itself
     /// has no contents, so only the blurred halo is drawn.
@@ -156,32 +143,18 @@ final class GlyphLayers {
         gradient.frame = root.bounds; root.addSublayer(gradient)
         let mask = CALayer(); mask.frame = root.bounds; mask.contents = bitmap.image; mask.contentsScale = scale
         gradient.mask = mask
-        // Keep the glyph bitmap as the source for the halo. Applying a second
-        // mask after the blur would clip the halo back to the glyph silhouette;
-        // the bitmap's padding provides the bounded expansion area instead.
-        if platformSupportsLayerFilters {
-            glow.contents = bitmap.image; glow.contentsScale = scale; glow.contentsGravity = .resize
-        }
-        // Do not install the Core Image filter graph until the glyph actually
-        // emits a visible glow. Most visible glyphs are inactive on most
-        // frames; keeping a Gaussian blur, monochrome filter and additive
-        // compositor attached to every one of them needlessly expands the
-        // high-DPI Core Animation render passes.
-        glow.filters = nil
-        glow.compositingFilter = nil
+        // The glow layer has no contents: it only casts a shadow from the glyph
+        // outlines, installed the first time the glyph actually emits a glow.
         glow.backgroundColor = nil
         appliedGlowColor = nil
         gradient.startPoint = CGPoint(x:0,y:0.5); gradient.endPoint = CGPoint(x:1,y:0.5)
         gradient.colors = [PlatformColor.white(),PlatformColor.white(),PlatformColor.clear,PlatformColor.clear]
     }
     func teardown() {
-        glow.contents = nil
-        glow.filters = nil
-        glow.compositingFilter = nil
+        glow.shadowPath = nil
         gradient.mask?.contents = nil
         gradient.mask = nil
         root.contents = nil
-        root.compositingFilter = nil
         glow.removeFromSuperlayer()
         gradient.removeFromSuperlayer()
         root.removeFromSuperlayer()
@@ -330,15 +303,12 @@ final class GlyphLayers {
             glow.opacity = Float(glowOpacity)
             lastGlowOpacity = glowOpacity
         }
-        // The image alpha is the glow source. Its transparent padding bounds
-        // the blur expansion while keeping the glyph silhouette as the only
-        // painted source; the tile itself is never filled as a rectangle.
-        if wantsGlow && !platformSupportsLayerFilters {
-            // iOS: a Gaussian shadow cast by the glyph outlines. Core Animation
+        if wantsGlow {
+            // A Gaussian shadow cast by the glyph outlines. Core Animation
             // blurs it on the GPU, so the radius can follow the emphasis
             // envelope every frame without re-rasterizing anything.
-            if !glowFiltersInstalled {
-                glowFiltersInstalled = true
+            if !glowInstalled {
+                glowInstalled = true
                 if glowPath == nil { glowPath = makeGlowPath() }
                 glow.shadowPath = glowPath
                 glow.shadowOffset = .zero
@@ -354,40 +324,8 @@ final class GlyphLayers {
                 appliedGlowRadius = e.glowRadius
                 glow.shadowRadius = CGFloat(max(0, e.glowRadius))
             }
-        } else if wantsGlow {
-            if !glowFiltersInstalled {
-                glowFiltersInstalled = true
-                appliedGlowRadius = -1
-                appliedGlowColor = nil
-                // Emphasis is a light contribution, not an opaque second ink
-                // pass. Addition compositing keeps the halo additive over the
-                // lyric/backdrop and matches the intended plus-lighter glow.
-                glow.compositingFilter = CIFilter(name:"CIAdditionCompositing")
-            }
-            let glowRadius = e.glowRadius
-            let glowColorChanged = appliedGlowColor != config.palette.emphasisGlow
-            if glowColorChanged {
-                appliedGlowColor = config.palette.emphasisGlow
-                if let color = CIFilter(name:"CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor:config.palette.emphasisGlow.cgColor),forKey:kCIInputColorKey)
-                    color.setValue(1,forKey:kCIInputIntensityKey)
-                    glowBlur?.setValue(appliedGlowRadius >= 0 ? appliedGlowRadius : glowRadius,forKey:kCIInputRadiusKey)
-                    glow.filters = [color,glowBlur].compactMap { $0?.copy() as? CIFilter }
-                }
-            }
-            if abs(appliedGlowRadius-glowRadius)>0.001 {
-                appliedGlowRadius = glowRadius
-                glowBlur?.setValue(appliedGlowRadius,forKey:kCIInputRadiusKey)
-                if let color = CIFilter(name:"CIColorMonochrome") {
-                    color.setValue(CIColor(cgColor:config.palette.emphasisGlow.cgColor),forKey:kCIInputColorKey)
-                    color.setValue(1,forKey:kCIInputIntensityKey)
-                    glow.filters = [color,glowBlur].compactMap { $0?.copy() as? CIFilter }
-                }
-            }
-        } else if glowFiltersInstalled {
-            glowFiltersInstalled = false
-            glow.filters = nil
-            glow.compositingFilter = nil
+        } else if glowInstalled {
+            glowInstalled = false
             glow.shadowOpacity = 0
             glow.shadowPath = nil
             appliedGlowRadius = -1
@@ -666,14 +604,6 @@ final class LineLayers {
     func settled(_ time: Double) -> Bool { highlight.settled(time) && words.allSatisfy { $0.settled(time) } }
 }
 
-private func blendFilter(_ mode: LyricsBlendMode?) -> CIFilter? {
-    switch mode {
-    case .plusLighter: return CIFilter(name:"CIAdditionCompositing")
-    case .plusDarker: return CIFilter(name:"CILinearBurnBlendMode")
-    default: return nil
-    }
-}
-
 final class GroupLayers {
     let root = CALayer(), hover = CALayer(), backgroundWrapper = CALayer()
     var main: LineLayers
@@ -703,9 +633,6 @@ final class GroupLayers {
     var isHovered = false
     var isVisible = true
     let index: Int
-    var blurFilter: CIFilter?
-    var appliedBlur = 0.0
-    private var compositorKey = ""
     private var lastRootPosition: CGPoint?
     private var lastRootOpacity: Float?
     private var lastRootBounds: CGRect?
@@ -716,8 +643,6 @@ final class GroupLayers {
     private var lastBackgroundOpacity: Float?
     private var rasterizationEnabled = false
     private var lastRasterizationScale = CGFloat.nan
-    private let lighterCompositor = CIFilter(name:"CIAdditionCompositing")
-    private let darkerCompositor = CIFilter(name:"CILinearBurnBlendMode")
     init(index: Int, layout: GroupTextLayout, initialY: Double, cache: GlyphCache, scale: Double, config: LyricsConfiguration, now: Double) {
         self.index = index; self.layout = layout; y = SpringTrack(initialY,.position)
         main = LineLayers(layout.main,cache:cache,scale:scale,config:config,previous:nil,now:now,buildContent:false)
@@ -788,9 +713,6 @@ final class GroupLayers {
     func teardown() {
         unbakeBlur()
         disableRasterization()
-        root.filters = nil
-        root.compositingFilter = nil
-        blurFilter = nil
         main.discardContent()
         background?.discardContent()
         hover.removeFromSuperlayer()
@@ -846,7 +768,7 @@ final class GroupLayers {
     /// Captures the layer tree on the main thread, then filters and materializes
     /// the bitmap on a shared utility queue. Returns true when a new bake starts.
     @discardableResult
-    func bakeBlur(radius: Double, scale: Double, renderScale: Double = 1, context: CIContext, colorSpace: CGColorSpace? = nil, tolerance: Double = 0.02) -> Bool {
+    func bakeBlur(radius: Double, scale: Double, renderScale: Double = 1, colorSpace: CGColorSpace? = nil, tolerance: Double = 0.02) -> Bool {
         guard radius > 0.01, scale > 0.01 else { unbakeBlur(); return false }
         // A CALayer filter's `inputRadius` is interpreted in the layer's point
         // coordinate space, so the compositor displays a blur of
@@ -862,11 +784,10 @@ final class GroupLayers {
         }
         let effectiveRadius = radius * radiusMultiplier
         if isBlurBaked, abs(bakedBlurRadius - radius) <= tolerance, abs(bakedBlurScale - scale) <= 0.0001 { return false }
-        // Without a live filter (iOS) a re-bake must keep showing the previous
-        // bitmap until its replacement is ready; unbaking first would flash the
-        // sharp row for the frames the blur takes on the utility queue.
-        let keepsPreviousBake = !platformSupportsLayerFilters && isBlurBaked
-        if isBlurBaked && !keepsPreviousBake { unbakeBlur() }
+        // There is no live filter to fall back on, so a re-bake keeps showing
+        // the previous bitmap until its replacement is ready; unbaking first
+        // would flash the sharp row while the blur runs on the utility queue.
+        let keepsPreviousBake = isBlurBaked
         let bounds = root.bounds
         guard bounds.width > 0.5, bounds.height > 0.5 else { return false }
         // The blur needs room to expand into, otherwise the row would be
@@ -909,18 +830,14 @@ final class GroupLayers {
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return false }
         // Snapshot the live subtree, so it has to be visible first and it must not
-        // still carry the previous bitmap or a live filter: otherwise the new
-        // bitmap would composite stale pixels underneath the current content, and
-        // a re-bake taken from already hidden layers would come out empty. Clearing
-        // the baked state up front also means any failure below leaves the row on
-        // the live path, where the caller reinstalls the filter in this same frame.
+        // still carry the previous bitmap: otherwise the new bitmap would
+        // composite stale pixels underneath the current content, and a re-bake
+        // taken from already hidden layers would come out empty.
         let previousContents = root.contents
         let previouslyHidden = bakedBlurHidden
         bakedBlurHidden.forEach { $0.isHidden = false }
         bakedBlurHidden.removeAll(keepingCapacity: true)
         root.contents = nil
-        root.filters = nil
-        appliedBlur = 0
         let pointHeight = bounds.height + pad * 2
         snapshotCtx.scaleBy(x: CGFloat(snapshotScale), y: CGFloat(snapshotScale))
         // Bitmap rows run top-down while the layer draws bottom-up.
@@ -949,7 +866,6 @@ final class GroupLayers {
                 scale: scale,
                 snapshotScale: snapshotScale,
                 effectiveRadius: effectiveRadius,
-                context: context,
                 colorSpace: colorSpace
             )
             DispatchQueue.main.async { [weak self] in
@@ -959,15 +875,10 @@ final class GroupLayers {
                 self.blurBakeWorkItem = nil
                 self.pendingBlurBakeKey = nil
                 guard self.root.bounds == bounds, let image else { return }
-                let crossFades = !platformSupportsLayerFilters
-                if crossFades {
-                    // iOS has no live blur ramp; cross-fade into the new bitmap.
-                    CATransaction.begin(); CATransaction.setDisableActions(true)
-                    self.root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
-                }
-                defer { if crossFades { CATransaction.commit() } }
-                self.root.filters = nil
-                self.appliedBlur = 0
+                // There is no live blur ramp; cross-fade into the new bitmap.
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                defer { CATransaction.commit() }
+                self.root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
                 self.bakedBlurHidden = [self.main.root, self.backgroundWrapper]
                 self.bakedBlurHidden.forEach { $0.isHidden = true }
                 self.root.contents = image
@@ -991,7 +902,6 @@ final class GroupLayers {
         scale: Double,
         snapshotScale: Double,
         effectiveRadius: Double,
-        context: CIContext,
         colorSpace: CGColorSpace?
     ) -> CGImage? {
         // Keep the compositor's magnification: content rasterized at the
@@ -1022,25 +932,18 @@ final class GroupLayers {
             width: bounds.width * scale,
             height: bounds.height * scale
         )
-        if !platformSupportsLayerFilters {
-            // iOS re-bakes rows as their radius moves. Core Image compiles a
-            // GPU kernel per blur size on first use, which stalls the bake
-            // queue for up to a second; vImage has no compile step and runs
-            // in well under a millisecond on these small row bitmaps.
-            let pixelBounds = CGRect(x: contentBounds.minX, y: CGFloat(raw.height) - contentBounds.maxY,
-                                     width: contentBounds.width, height: contentBounds.height).integral
-            return gaussianApproximation(raw, sigma: effectiveRadius)?.cropping(to: pixelBounds)
-        }
-        let blurred = CIImage(cgImage: raw)
-            .clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: effectiveRadius])
-            .cropped(to: contentBounds)
-        return context.createCGImage(blurred, from: contentBounds)
+        // Rows are re-baked as their radius moves. Core Image compiles a GPU
+        // kernel per blur size on first use, which stalls the bake queue for
+        // up to a second; vImage has no compile step and runs in well under a
+        // millisecond on these small row bitmaps.
+        let pixelBounds = CGRect(x: contentBounds.minX, y: CGFloat(raw.height) - contentBounds.maxY,
+                                 width: contentBounds.width, height: contentBounds.height).integral
+        return gaussianApproximation(raw, sigma: effectiveRadius)?.cropping(to: pixelBounds)
     }
 
     /// A Gaussian blur of standard deviation `sigma` pixels, built from three
-    /// box blurs. `CIGaussianBlur`'s `inputRadius` is that same standard
-    /// deviation, so both bake paths produce the same softness.
+    /// box blurs. `sigma` matches `CIGaussianBlur`'s `inputRadius`, so the
+    /// softness equals the macOS MelismaKit live filter at the same radius.
     static func gaussianApproximation(_ image: CGImage, sigma: Double) -> CGImage? {
         guard sigma > 0.01 else { return image }
         guard let format = vImage_CGImageFormat(
@@ -1078,8 +981,8 @@ final class GroupLayers {
         pendingBlurBakeKey = nil
     }
 
-    /// Duration of the iOS cross-fade between blur states, standing in for the
-    /// live filter ramp macOS animates over `blurTransition`.
+    /// The cross-fade between blur states, standing in for the live filter
+    /// ramp the macOS MelismaKit animates over `blurTransition`.
     private static func bakeTransition() -> CATransition {
         let transition = CATransition()
         transition.type = .fade
@@ -1091,7 +994,7 @@ final class GroupLayers {
     func unbakeBlur() {
         cancelPendingBlurBake()
         guard isBlurBaked else { return }
-        if !platformSupportsLayerFilters, root.superlayer != nil {
+        if root.superlayer != nil {
             root.add(Self.bakeTransition(), forKey: "melismakit.blurBake")
         }
         bakedBlurHidden.forEach { $0.isHidden = false }
@@ -1099,31 +1002,9 @@ final class GroupLayers {
         root.contents = nil
         bakedBlurRadius = .nan
         bakedBlurScale = .nan
-        // Let the next frame reinstall the live filter for the current radius.
-        appliedBlur = 0
     }
-    func updateCompositor(_ config: LyricsConfiguration) {
-        // iOS ignores compositing filters; rows composite with normal blending.
-        guard platformSupportsLayerFilters else { return }
-        if config.channelBlend.isExplicit { root.compositingFilter = nil; compositorKey = ""; return }
-        let mode: LyricsBlendMode
-        switch config.blendMode {
-        case .normal: mode = .normal
-        case .plusLighter: mode = .plusLighter
-        case .plusDarker: mode = .plusDarker
-        case .automatic:
-            mode = config.usesCoverBlurCompositing
-                ? (config.effectiveCoverBlurProfile == .darker ? .plusDarker : .plusLighter)
-                : .normal
-        }
-        guard mode.rawValue != compositorKey else { return }
-        compositorKey = mode.rawValue
-        switch mode {
-        case .plusLighter: root.compositingFilter = lighterCompositor
-        case .plusDarker: root.compositingFilter = darkerCompositor
-        case .normal, .automatic: root.compositingFilter = nil
-        }
-    }
+    /// iOS ignores `compositingFilter`; rows composite with normal blending.
+    func updateCompositor(_ config: LyricsConfiguration) {}
     func reflow(_ layout: GroupTextLayout, cache: GlyphCache, scale: Double, config: LyricsConfiguration, now: Double) {
         disableRasterization()
         let oldMain = main, oldBG = background

@@ -1,13 +1,8 @@
 // Portions of this file are derived from AMLL (https://github.com/steve-xmh/applemusic-like-lyrics),
 // licensed AGPL-3.0-only, and modified for native AppKit and UIKit. See Documentation/PROVENANCE.md.
 
-#if os(macOS)
-import AppKit
-private typealias PlatformFont = NSFont
-#else
 import UIKit
 private typealias PlatformFont = UIFont
-#endif
 import CoreText
 import NaturalLanguage
 
@@ -156,18 +151,6 @@ final class TextLayoutEngine {
 
     /// The faces of `base`'s family, with their style labels and weights.
     private func familyMembers(of base: PlatformFont) -> [FontMember]? {
-        #if os(macOS)
-        guard let family = base.familyName,
-              let members = NSFontManager.shared.availableMembers(ofFontFamily: family) else { return nil }
-        return members.compactMap { row in
-            guard let name = row.first as? String, !name.isEmpty else { return nil }
-            let label = row.count > 1 ? String(describing: row[1]) : name
-            // availableMembers uses AppKit's 1...11 weight scale in the
-            // third column.  Keep a finite fallback for unusual fonts.
-            let weight = row.count > 2 ? ((row[2] as? NSNumber)?.doubleValue ?? 5) : 5
-            return FontMember(name: name, label: label, weight: weight)
-        }
-        #else
         // UIKit lists PostScript names only; read each face's style name and
         // Core Text weight, then express the weight on AppKit's scale so the
         // selection below is identical on both platforms.
@@ -178,7 +161,6 @@ final class TextLayoutEngine {
             let weight = (traits[kCTFontWeightTrait as String] as? NSNumber)?.doubleValue ?? 0
             return FontMember(name: name, label: label, weight: appKitWeight(forCoreTextWeight: weight))
         }
-        #endif
     }
 
     private func resolveFont(base: PlatformFont, config: LyricsConfiguration, size: Double, cssWeight: Double, italic: Bool) -> CTFont {
@@ -230,17 +212,10 @@ final class TextLayoutEngine {
             }
         }
 
-        #if os(macOS)
-        let descriptor = base.fontDescriptor.addingAttributes([
-            .traits: [NSFontDescriptor.TraitKey.weight: config.fontWeight]
-        ])
-        return (NSFont(descriptor: descriptor, size: size) ?? base) as CTFont
-        #else
         let descriptor = base.fontDescriptor.addingAttributes([
             .traits: [UIFontDescriptor.TraitKey.weight: config.fontWeight]
         ])
         return UIFont(descriptor: descriptor, size: size) as CTFont
-        #endif
     }
     static func shape(_ text: String, font: CTFont) -> CTLine {
         CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[NSAttributedString.Key(kCTFontAttributeName as String):font,NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String):true]))
@@ -492,7 +467,6 @@ final class TextLayoutEngine {
     }
 }
 
-#if !os(macOS)
 /// Map a Core Text weight trait (-1...1) onto AppKit's 1...11 member scale,
 /// using the system font's named weights as anchors.
 private func appKitWeight(forCoreTextWeight weight: Double) -> Double {
@@ -507,7 +481,6 @@ private func appKitWeight(forCoreTextWeight weight: Double) -> Double {
     }
     return 11
 }
-#endif
 
 private func appKitWeight(for cssWeight: Double) -> Double {
     switch cssWeight {
