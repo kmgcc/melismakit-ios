@@ -132,6 +132,9 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     var blurBakedGroupIndices: [Int] {
         groups.filter(\.isBlurBaked).map(\.index)
     }
+    var hasPendingBlurBake: Bool {
+        groups.contains(where: \.isBlurBakePending)
+    }
     var shadowGlowGlyphCount: Int {
         groups.reduce(0) { count, group in
             count + group.main.words.reduce(0) { $0 + $1.glyphs.filter { $0.glow.shadowPath != nil && $0.glow.opacity > 0 }.count }

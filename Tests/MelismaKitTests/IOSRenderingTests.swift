@@ -21,17 +21,25 @@ final class IOSRenderingTests: XCTestCase {
         return view
     }
 
-    /// Render at 60 Hz from host time 0, letting background bakes land, for
-    /// `seconds` of host time or until `done` holds.
+    /// Render at 60 Hz from host time 0 for `seconds` of host time or until
+    /// `done` holds. A bake started in a frame is allowed to land before the
+    /// next one, as it would on a device, however slow the test machine is.
     @discardableResult
     private func play(_ view: LyricsView, seconds: Double, until done: () -> Bool = { false }) -> Double {
         for frame in 0...Int(seconds * 60) {
             let host = Double(frame) / 60
             view.render(at: host)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.003))
+            settleBakes(view)
             if done() { return host }
         }
         return seconds
+    }
+
+    private func settleBakes(_ view: LyricsView) {
+        let deadline = Date().addingTimeInterval(2)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.002))
+        } while view.hasPendingBlurBake && Date() < deadline
     }
 
     private func writePreview(_ view: LyricsView, name: String) throws {

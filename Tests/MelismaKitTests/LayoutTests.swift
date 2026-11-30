@@ -69,6 +69,48 @@ final class LayoutTests: XCTestCase {
         XCTAssertTrue(boldName.localizedCaseInsensitiveContains("bold"))
     }
 
+    /// The defaults are the system font (SF Pro) for Latin and PingFang for CJK,
+    /// both bold-ish, with a translation at 0.55 of the main size.
+    func testDefaultFontsAreSystemAndPingFang() throws {
+        let latin = LyricWord(id: "latin", text: "Sun ", range: .init(0, 1))
+        let cjk = LyricWord(id: "cjk", text: "太阳", range: .init(1, 2))
+        var line = LyricLine(id: "line", range: .init(0, 2), words: [latin, cjk])
+        line.translations = [LyricTextLayer(language: "zh-Hans", text: "太阳")]
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        let config = LyricsConfiguration()
+        let layout = TextLayoutEngine().group(group, width: 390, config: config, dynamic: false, hasDuet: false)
+        let latinFont = try XCTUnwrap(layout.main.words.first?.pieces.first?.font)
+        let cjkFont = try XCTUnwrap(layout.main.words.last?.pieces.first?.font)
+        let latinName = String(CTFontCopyPostScriptName(latinFont))
+        XCTAssertEqual(String(CTFontCopyFamilyName(latinFont)), String(CTFontCopyFamilyName(UIFont.systemFont(ofSize: 10) as CTFont)), latinName)
+        let weight = (CTFontCopyTraits(latinFont) as NSDictionary)[kCTFontWeightTrait as String] as? Double ?? 0
+        XCTAssertEqual(weight, Double(UIFont.Weight.bold.rawValue), accuracy: 0.01, latinName)
+        if fontFamilyAvailable("PingFang SC") {
+            let cjkName = String(CTFontCopyPostScriptName(cjkFont))
+            XCTAssertTrue(cjkName.hasPrefix("PingFangSC-"), cjkName)
+            XCTAssertTrue(cjkName.localizedCaseInsensitiveContains("semibold"), cjkName)
+        }
+        let translation = try XCTUnwrap(layout.main.sublines.first)
+        XCTAssertEqual(CTFontGetSize(translation.font), CGFloat(config.fontSize * 0.55), accuracy: 0.01)
+    }
+
+    /// Helvetica Neue lists Condensed Bold and Condensed Black in the same
+    /// family; a heavier lyric weight must not switch to a condensed face.
+    func testHeavyWeightsKeepTheNormalWidth() {
+        guard fontFamilyAvailable("Helvetica Neue") else { return }
+        let word = LyricWord(id: "word", text: "Weight", range: .init(0, 2))
+        let line = LyricLine(id: "line", range: .init(0, 2), words: [word])
+        let group = PreparedGroup(source: .init(main: line), main: line, background: nil)
+        for weight in [0.6, 0.7, 0.8, 1.0] {
+            var config = LyricsConfiguration(); config.fontName = "Helvetica Neue"; config.fontWeight = weight
+            let layout = TextLayoutEngine().group(group, width: 760, config: config, dynamic: false, hasDuet: false)
+            guard let font = layout.main.words.first?.pieces.first?.font else { return XCTFail("Expected shaped glyphs") }
+            let name = String(CTFontCopyPostScriptName(font))
+            XCTAssertFalse(name.localizedCaseInsensitiveContains("condensed"), "weight \(weight) resolved to \(name)")
+            XCTAssertTrue(name.localizedCaseInsensitiveContains("bold"), "weight \(weight) resolved to \(name)")
+        }
+    }
+
     func testScriptSpecificFamiliesAndExtremeWeightsReachGlyphs() {
         guard fontFamilyAvailable("Inter"),
               fontFamilyAvailable("PingFang SC") else { return }

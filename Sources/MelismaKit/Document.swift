@@ -258,15 +258,22 @@ public struct LyricsConfiguration: Equatable, Sendable {
     public var motion = LyricsMotionConfiguration()
     public var channelBlend = LyricsChannelBlendConfiguration()
     public var profile: LyricsProfile = .currentPlayer
+    /// Font name that selects the system font (SF Pro) at the requested weight.
+    public static let systemFontName = "system-ui"
     /// Main Latin/English family. CJK glyphs use `fontNameCJK` when supplied;
     /// keeping the two families separate is required for fullscreen typography
     /// settings, whose CSS fallback list cannot express per-script weight.
-    public var fontName = "Helvetica Neue"
-    public var fontNameCJK: String? = nil
+    public var fontName = LyricsConfiguration.systemFontName
+    public var fontNameCJK: String? = "PingFang SC"
     public var fontSize: Double = 38
-    public var fontWeight: Double = 0.4
-    public var translationFontName = "Helvetica Neue"
-    public var translationFontWeight: Double = 0
+    /// `-1...1`, mapped to a CSS weight of `fontWeight * 500 + 400`; 0.6 is bold.
+    public var fontWeight: Double = 0.6
+    /// Latin translation family. CJK translations use `fontNameCJK` while this
+    /// is the system font, and this family otherwise.
+    public var translationFontName = LyricsConfiguration.systemFontName
+    /// 0.2 is medium.
+    public var translationFontWeight: Double = 0.2
+    /// `nil` derives the size from `fontSize` (0.55 of the main size).
     public var translationFontSize: Double? = nil
     public var surface: LyricsSurfaceStyle = .window
     public var palette = LyricsPalette()

@@ -15,4 +15,6 @@ jobs:
       - name: Run tests on the iOS simulator
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
-          xcodebuild test -scheme MelismaKit-Package -destination "platform=iOS Simulator,name=$DEVICE" -quiet
+          xcodebuild test -scheme MelismaKit-Package -destination "platform=iOS Simulator,name=$DEVICE" 2>&1 \
+            | grep -E "error:|warning: .*\.swift|Test Case .* failed|Executed [0-9]+ tests|TEST (SUCCEEDED|FAILED)|BUILD (SUCCEEDED|FAILED)"
+          exit ${PIPESTATUS[0]}

@@ -10,13 +10,13 @@
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `fontName` | `String` | `"Helvetica Neue"` | 拉丁主字体家族名 |
-| `fontNameCJK` | `String?` | `nil` | 中日韩字体家族；为 `nil` 时回退到系统字体 |
+| `fontName` | `String` | `"system-ui"` | 主歌词字体家族名，`system-ui` 使用 SF Pro |
+| `fontNameCJK` | `String?` | `"PingFang SC"` | 中日韩字体家族，为 `nil` 时使用 `fontName` 和系统字形回退 |
 | `fontSize` | `Double` | `38` | 主歌词字号，单位 point |
-| `fontWeight` | `Double` | `0.4` | 主歌词字重，`0...1`，映射到 Core Text 权重 |
-| `translationFontName` | `String` | `"Helvetica Neue"` | 翻译字体 |
-| `translationFontWeight` | `Double` | `0` | 翻译字重 |
-| `translationFontSize` | `Double?` | `nil` | 翻译字号；`nil` 由主字号推导 |
+| `fontWeight` | `Double` | `0.6` | 主歌词字重，`-1...1`，`0.6` 对应 Bold |
+| `translationFontName` | `String` | `"system-ui"` | 翻译字体。使用 `system-ui` 时，中日韩文本沿用 `fontNameCJK` |
+| `translationFontWeight` | `Double` | `0.2` | 翻译字重，`0.2` 对应 Medium |
+| `translationFontSize` | `Double?` | `nil` | 翻译字号，单位 point。默认渲染配置取 `fontSize` 的 55% |
 
 ### 内容呈现
 

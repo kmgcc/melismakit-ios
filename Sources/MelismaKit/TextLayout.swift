@@ -131,9 +131,18 @@ final class TextLayoutEngine {
                   !cjk.isEmpty else { return config.fontName }
             return cjk
         }()
-        let base = PlatformFont(name: familyName, size: size)
-            ?? PlatformFont.systemFont(ofSize: size, weight: .semibold)
         let cssWeight = max(100, min(900, config.fontWeight * 500 + 400))
+        if familyName == LyricsConfiguration.systemFontName {
+            // The system font is not reachable by family name, but it has a
+            // face for every weight.
+            let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: false, fontWeight: config.fontWeight)
+            if let cached = fontCache[key] { return cached }
+            let resolved = PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight)) as CTFont
+            fontCache[key] = resolved
+            return resolved
+        }
+        let base = PlatformFont(name: familyName, size: size)
+            ?? PlatformFont.systemFont(ofSize: size, weight: Self.systemWeight(forCSSWeight: cssWeight))
         let italic = CTFontGetSymbolicTraits(base as CTFont).contains(.traitItalic)
         let key = FontKey(family: familyName, size: size, cssWeight: cssWeight, italic: italic, fontWeight: config.fontWeight)
         if let cached = fontCache[key] { return cached }
@@ -142,11 +151,29 @@ final class TextLayoutEngine {
         return resolved
     }
 
+    /// The nearest `UIFont.Weight` to a CSS weight (100...900).
+    static func systemWeight(forCSSWeight cssWeight: Double) -> UIFont.Weight {
+        let weights: [UIFont.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+        let index = Int(((cssWeight - 100) / 100).rounded())
+        return weights[max(0, min(weights.count - 1, index))]
+    }
+
     private struct FontMember {
         let name: String
         let label: String
         /// AppKit's 1...11 weight scale.
         let weight: Double
+        /// Core Text width trait: 0 is a normal width, negative is condensed.
+        let width: Double
+
+        /// Condensed, compressed and extended faces share a family with the
+        /// normal width (Helvetica Neue lists Condensed Bold and Condensed
+        /// Black), but a lyric weight setting must never switch the width.
+        var isNormalWidth: Bool {
+            guard abs(width) < 0.05 else { return false }
+            let lower = label.lowercased()
+            return !["condensed", "compressed", "narrow", "expanded", "extended", "wide"].contains { lower.contains($0) }
+        }
     }
 
     /// The faces of `base`'s family, with their style labels and weights.
@@ -159,7 +186,8 @@ final class TextLayoutEngine {
             let label = (CTFontCopyName(face, kCTFontStyleNameKey) as String?) ?? name
             let traits = CTFontCopyTraits(face) as NSDictionary
             let weight = (traits[kCTFontWeightTrait as String] as? NSNumber)?.doubleValue ?? 0
-            return FontMember(name: name, label: label, weight: appKitWeight(forCoreTextWeight: weight))
+            let width = (traits[kCTFontWidthTrait as String] as? NSNumber)?.doubleValue ?? 0
+            return FontMember(name: name, label: label, weight: appKitWeight(forCoreTextWeight: weight), width: width)
         }
     }
 
@@ -170,11 +198,13 @@ final class TextLayoutEngine {
         // the light/dark independent lyric weight settings actually reach the
         // glyph bitmap cache.
         if let parsed = familyMembers(of: base) {
-            let candidates = parsed.filter { member in
+            let normalWidth = parsed.filter(\.isNormalWidth)
+            let members = normalWidth.isEmpty ? parsed : normalWidth
+            let candidates = members.filter { member in
                 let lower = member.label.lowercased()
                 return lower.contains("italic") == italic
             }
-            let pool = candidates.isEmpty ? parsed : candidates
+            let pool = candidates.isEmpty ? members : candidates
             let tokens: [String]
             switch cssWeight {
             case ...150: tokens = ["ultralight", "ultra light", "extralight"]
@@ -268,9 +298,11 @@ final class TextLayoutEngine {
         let product = config.profile == .currentPlayer && config.surface != .coreReference
         var subConfig = config
         subConfig.fontName = config.translationFontName
-        subConfig.fontNameCJK = config.translationFontName
+        subConfig.fontNameCJK = config.translationFontName == LyricsConfiguration.systemFontName
+            ? config.fontNameCJK
+            : config.translationFontName
         subConfig.fontWeight = config.translationFontWeight
-        let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.75 : fontSize*0.5))
+        let subSize = max(6,config.translationFontSize ?? (product ? config.fontSize*0.55 : fontSize*0.5))
         let roman = config.showRomanization ? select(line.romanizations,language:config.romanizationLanguage) : nil
         if let roman, !roman.words.isEmpty {
             var cursor = 0
