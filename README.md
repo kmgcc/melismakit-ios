@@ -1,31 +1,31 @@
 # MelismaKit for iOS
 
-> iOS / iPadOS 上的原生逐字歌词渲染组件。
+> Apple Music 风格的原生逐字歌词组件，面向 iPhone 和 iPad。
 
-这是 [MelismaKit](https://github.com/kmgcc/melismakit) 的 iOS 专用分支，保留完整的 git 历史，去掉了 AppKit 代码路径和 macOS 工具，只面向 UIKit 与 SwiftUI。macOS 版继续在原仓库维护。
+把 TTML 歌词和当前播放时间交给 MelismaKit，即可在 SwiftUI 或 UIKit 中显示逐字高亮、弹簧滚动和对唱歌词。渲染使用 Core Text 与 Core Animation。组件从 macOS 版 MelismaKit 延伸而来，歌词动效基于 [AMLL](https://github.com/Steve-xmh/applemusic-like-lyrics) 实现。
 
-MelismaKit 最初是我们为 macOS 播放器写的歌词界面，后来从我们的应用中剥离，成为独立的歌词项目。它把 AMLL 兼容的 TTML 渲染成随播放时间推进的原生图层，负责解析、排版、动画、滚动、命中测试与歌词点击回调。音频时钟、曲库、封面、主题与窗口生命周期由接入方负责。
+[查看 macOS 版 MelismaKit](https://github.com/kmgcc/melismakit)
 
-歌词的计时、布局、动效与交互基于 AMLL（Apple Music-like Lyrics）的源码开发。AMLL 是 Web 端实现，使用 TypeScript、DOM 与浏览器渲染；MelismaKit 把相关行为转写为 Swift，运行在 UIKit、Core Text 与 Core Animation 上。
+## 播放预览
 
-![MelismaKit 渲染对唱歌词：注音、罗马音、翻译与逐字高亮](Documentation/images/hero.png)
+<img src="Documentation/images/playback.gif" width="340" alt="iPhone 模拟器中的 MelismaKit 逐字高亮、弹簧滚动与对唱演示">
+
+演示画面由 iPhone 模拟器上的 MelismaKit 渲染。歌词使用示例《Sunrise》，背景使用 AMLL 的网格渐变。
 
 ## 特性
 
-- **逐字与逐行**：支持逐字扫亮、逐行高亮、对唱（duet）与伴唱（background vocal）图层。
-- **多语言排版**：Core Text 负责 CJK、拉丁、RTL、Emoji 与组合字符的排版；支持 Ruby 注音、翻译与罗马音。
-- **原生动效**：弹簧滚动、模糊、重音缩放、辉光、卡拉 OK 遮罩、间奏呼吸点与入场/退场。
-- **强类型配置**：字体、调色板、对齐、图层混合、渲染质量、帧率与动效参数都通过值类型配置。
-- **两种挂载方式**：UIKit 直接使用 `LyricsView`；SwiftUI 使用轻量的 `MelismaKitViewRepresentable`。
-- **触控交互**：轻点跳转、拖动浏览带减速、长按复制，iPad 指针悬停。
-- **可验证**：iOS 模拟器上的单元测试、渲染测试与可复现的合成 TTML 语料库。
+- **歌词动画**：逐字扫亮、逐行高亮、弹簧滚动、非焦点行模糊、长音节辉光和间奏点。
+- **多语言排版**：支持对唱、伴唱、翻译、罗马音和 Ruby 注音，使用 Core Text 排版拉丁文、中日韩文字与从右到左书写的文字。
+- **触控交互**：轻点跳到对应时间，拖动浏览，长按复制歌词。iPad 支持指针悬停。
+- **SwiftUI 与 UIKit**：提供 `LyricsView` 和 `MelismaKitViewRepresentable`，可配置字体、颜色、对齐、动效与刷新率。
 
-| | |
-|---|---|
-| ![逐字高亮](Documentation/images/word-highlight.png) | ![主文本上方的 Ruby 注音](Documentation/images/ruby.png) |
-| 当前活跃行的逐字扫亮 | Ruby 注音、翻译与罗马音 |
-| ![两行歌词之间的间奏点](Documentation/images/interlude-dots.png) | ![长音节处的重音发光](Documentation/images/glow.png) |
-| 演唱间隙中的间奏点 | 由逐字时间驱动的重音与辉光 |
+| 逐字高亮 | Ruby 注音 |
+| --- | --- |
+| <img src="Documentation/images/word-highlight.png" width="240" alt="歌词逐字高亮与中文翻译"> | <img src="Documentation/images/ruby.png" width="240" alt="日文歌词的 Ruby 注音、翻译与罗马音"> |
+| **伴唱** | **间奏点** |
+| <img src="Documentation/images/background-vocals.png" width="240" alt="主歌词下方的伴唱"> | <img src="Documentation/images/interlude-dots.png" width="240" alt="演唱间隙中的三个间奏点"> |
+| **对唱** | **长音节辉光** |
+| <img src="Documentation/images/hero.png" width="240" alt="两个人声的歌词分别靠左和靠右"> | <img src="Documentation/images/glow.png" width="240" alt="长音节逐字扫亮时的辉光"> |
 
 ## 系统要求
 
@@ -177,8 +177,8 @@ func loadInBackground(_ data: Data, into view: LyricsView) async throws {
 
 ```swift
 var configuration = LyricsConfiguration()
-configuration.fontName = "Helvetica Neue"
-configuration.fontNameCJK = "PingFang SC"
+configuration.fontWeight = 0.6
+configuration.translationFontSize = 18
 configuration.fontSize = 34
 configuration.alignPosition = 0.32
 configuration.springDuration = 0.55
@@ -192,6 +192,8 @@ configuration.fpsCap = 60
 configuration.renderScale = 0.75
 view.configuration = configuration
 ```
+
+默认主歌词使用 SF Pro Bold，中文使用苹方。默认渲染配置下，翻译字号取主歌词设置字号的 55%。
 
 位置弹簧优先使用 `springDuration` 与 `springBounce`；需要完全控制底层参数时再设置 `positionSpring`。
 
@@ -223,7 +225,7 @@ view.configuration = configuration
 xcodebuild test -scheme MelismaKit-Package -destination 'platform=iOS Simulator,name=<设备名>'
 ```
 
-设置 `TEST_RUNNER_MELISMA_PREVIEW_DIR=/某个目录` 后，渲染测试会把画面导出成 PNG，便于目视检查。Demo、Probe、Bench 与 Parity 工具只在 macOS 版仓库中提供。
+设置 `TEST_RUNNER_MELISMA_PREVIEW_DIR=/某个目录` 后，渲染测试会把画面导出成 PNG，便于目视检查。可用 [演示素材生成脚本](script/showcase/make.sh) 在 iPhone 模拟器上重现上方动图。Demo、Probe、Bench 与 Parity 工具见 [macOS 版](https://github.com/kmgcc/melismakit)。
 
 ## 更新
 
