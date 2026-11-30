@@ -2,7 +2,7 @@
 
 MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftUI 和 UIKit。给它一份 TTML 歌词和当前播放时间，就能显示随音乐滚动的歌词。
 
-它以像素级还原 Apple Music 的逐行跟随效果为目标。当前行怎样移到视线中央、切行时怎样滚动和回弹，都可以通过参数调整。字体、字号、颜色和对齐方式也可以按播放器的界面来搭配。
+它以像素级还原 Apple Music 的逐行跟随效果为目标。字体、字号、颜色和对齐方式可自定义。当前行的位置、滚动时长和回弹幅度也能单独调整。
 
 [macOS 版](https://github.com/kmgcc/melismakit) | [接入指南](Documentation/INTEGRATION.md)
 
