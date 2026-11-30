@@ -6,7 +6,7 @@ MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftU
 
 [macOS 版](https://github.com/kmgcc/melismakit) | [接入指南](Documentation/INTEGRATION.md)
 
-<img src="Documentation/images/playback.gif" width="340" alt="MelismaKit 播放预览，展示逐字高亮、滚动和对唱">
+<img src="Documentation/images/playback.gif" width="688" alt="两首歌的并排歌词播放预览">
 
 ## 功能
 
