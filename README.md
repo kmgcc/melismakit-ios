@@ -30,7 +30,7 @@ MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftU
 
 支持 iOS / iPadOS 18 及以上，需要 Swift 6.1 或更新的工具链。
 
-在 Xcode 中打开 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit-ios.git`，选择 `main` 分支。UIKit 项目添加 `MelismaKit`，SwiftUI 项目同时添加 `MelismaKitSwiftUI`。
+在 Xcode 中打开 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit-ios.git`，版本规则选 Up to Next Minor Version，从 `0.4.0` 起。UIKit 项目添加 `MelismaKit`，SwiftUI 项目同时添加 `MelismaKitSwiftUI`。
 
 ## 快速接入
 
