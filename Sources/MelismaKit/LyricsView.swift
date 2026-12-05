@@ -56,11 +56,9 @@ public struct LyricsFrame: Codable, Sendable {
 @MainActor private final class LyricsContextMenuDelegate: NSObject, UIContextMenuInteractionDelegate {
     weak var view: LyricsView?
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard let text = view?.copyableText(at: location) else { return nil }
+        guard let elements = view?.contextMenuElements(at: location), !elements.isEmpty else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-            UIMenu(children: [
-                UIAction(title: "Copy lyrics", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text }
-            ])
+            UIMenu(children: elements)
         }
     }
 }
@@ -117,6 +115,12 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     /// Hosts can use this to verify that a visible surface actually advances
     /// between sparse playback snapshots without exposing the display link.
     public var isDisplayUpdateRunning: Bool { displayLink != nil }
+    /// Title of the built-in item that copies the pressed row.
+    public var copyLyricsMenuTitle = "Copy lyrics"
+    /// Host items appended to the long-press menu anywhere in the lyric
+    /// column, including whitespace between rows. Called each time the menu
+    /// opens.
+    public var contextMenuItems: (() -> [UIMenuElement])?
     public var isFollowing: Bool { !interaction.suspended }
     public var diagnosticTimings: [LyricGroup] { prepared.map { LyricGroup(main:$0.main,background:$0.background) } }
     /// Internal rendering probe used by regression tests. The public frame
@@ -1535,6 +1539,19 @@ func usesVisualWordTiming(_ line: LyricLine, document: LyricsDocument) -> Bool {
     fileprivate func copyableText(at point: CGPoint) -> String? {
         guard pointerRegionContains(point), let i = groupIndex(at: point), prepared.indices.contains(i) else { return nil }
         return prepared[i].source.main.text
+    }
+    /// The long-press menu: copy for the pressed row, then the host's items,
+    /// which are offered anywhere in the lyric column.
+    fileprivate func contextMenuElements(at point: CGPoint) -> [UIMenuElement] {
+        guard lyricViewportContains(point) else { return [] }
+        var elements: [UIMenuElement] = []
+        if let text = copyableText(at: point) {
+            elements.append(UIAction(title: copyLyricsMenuTitle, image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.string = text })
+        }
+        let hostItems = contextMenuItems?() ?? []
+        // An inline group draws the separator between copy and host items.
+        if !hostItems.isEmpty { elements.append(UIMenu(options: .displayInline, children: hostItems)) }
+        return elements
     }
     public func snapshotImage(scale: Double = 2) -> CGImage? {
         layoutIfNeeded()
