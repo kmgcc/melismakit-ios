@@ -1,10 +1,15 @@
 # MelismaKit for iOS
 
+> [!IMPORTANT]
+> **本仓库已合并至主仓库 [kmgcc/melismakit](https://github.com/kmgcc/melismakit)（自 `v0.5.0` 起）。**
+>
+> `MelismaKit` 现已作为统一的跨平台 Swift Package 同时支持 macOS 15 与 iOS / iPadOS 18，后续更新与维护全部在主仓库进行。新项目或迁移升级请直接依赖 `https://github.com/kmgcc/melismakit.git`（`0.5.0` 及以上版本），模块名 `MelismaKit` 与 `MelismaKitSwiftUI` 保持不变。
+
 MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftUI 和 UIKit。给它一份 TTML 歌词和当前播放时间，就能显示随音乐滚动的歌词。
 
 它以像素级还原 Apple Music 的逐行跟随效果为目标。字体、字号、颜色和对齐方式可自定义。当前行的位置、滚动时长和回弹幅度也能单独调整。
 
-[macOS 版](https://github.com/kmgcc/melismakit) | [接入指南](Documentation/INTEGRATION.md)
+[统一主仓库（macOS / iOS）](https://github.com/kmgcc/melismakit) | [接入指南](Documentation/INTEGRATION.md)
 
 <img src="Documentation/images/playback-preview.webp" width="688" alt="两首歌的歌词截图，展示逐字高亮、对唱和中文翻译">
 
@@ -30,7 +35,7 @@ MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftU
 
 支持 iOS / iPadOS 18 及以上，需要 Swift 6.1 或更新的工具链。
 
-在 Xcode 中打开 **File → Add Package Dependencies…**，输入 `https://github.com/kmgcc/melismakit-ios.git`，版本规则选 Up to Next Minor Version，从 `0.4.0` 起。UIKit 项目添加 `MelismaKit`，SwiftUI 项目同时添加 `MelismaKitSwiftUI`。
+在 Xcode 中打开 **File → Add Package Dependencies…**，输入主仓库地址 `https://github.com/kmgcc/melismakit.git`，版本规则选 Up to Next Minor Version，从 `0.5.0` 起。UIKit 项目添加 `MelismaKit`，SwiftUI 项目同时添加 `MelismaKitSwiftUI`。
 
 ## 快速接入
 
