@@ -1,73 +1,79 @@
-# MelismaKit for iOS
+# MelismaKit for iOS — 已停止维护（Deprecated / End of Life）
 
-> [!IMPORTANT]
-> **本仓库已合并至主仓库 [kmgcc/melismakit](https://github.com/kmgcc/melismakit)（自 `v0.5.0` 起）。**
+> [!CAUTION]
+> **停止维护公告**
 >
-> `MelismaKit` 现已作为统一的跨平台 Swift Package 同时支持 macOS 15 与 iOS / iPadOS 18，后续更新与维护全部在主仓库进行。新项目或迁移升级请直接依赖 `https://github.com/kmgcc/melismakit.git`（`0.5.0` 及以上版本），模块名 `MelismaKit` 与 `MelismaKitSwiftUI` 保持不变。
+> 本仓库（`kmgcc/melismakit-ios`）已正式**停止维护（End of Life）**，自公告发布起：
+>
+> - **不再发布**任何新功能、Bug 修复或安全更新；
+> - **不再处理**新的 Issue、Pull Request 或兼容问题；
+> - **不再推荐**在任何新项目或现有生产项目中继续依赖本仓库或其 `0.4.x` 版本。
+>
+> **请所有用户迁移至统一的官方主仓库：[kmgcc/melismakit](https://github.com/kmgcc/melismakit)。**
 
-MelismaKit 是面向 iPhone 和 iPad 的原生歌词动画组件，支持 SwiftUI 和 UIKit。给它一份 TTML 歌词和当前播放时间，就能显示随音乐滚动的歌词。
+---
 
-它以像素级还原 Apple Music 的逐行跟随效果为目标。字体、字号、颜色和对齐方式可自定义。当前行的位置、滚动时长和回弹幅度也能单独调整。
+## 为什么停止维护？
 
-[统一主仓库（macOS / iOS）](https://github.com/kmgcc/melismakit) | [接入指南](Documentation/INTEGRATION.md)
+`melismakit-ios` 曾是 MelismaKit 针对 iOS / iPadOS 的独立过渡分支，最后一次代码功能发布为 [`v0.4.0`](https://github.com/kmgcc/melismakit-ios/releases/tag/v0.4.0)。
 
-<img src="Documentation/images/playback-preview.webp" width="688" alt="两首歌的歌词截图，展示逐字高亮、对唱和中文翻译">
+自 `v0.5.0` 起，iOS 分支已完整合并回主仓库 [kmgcc/melismakit](https://github.com/kmgcc/melismakit)。如今主仓库已发布 `1.x` 正式版本（查看[最新正式发布](https://github.com/kmgcc/melismakit/releases/latest)），统一面向 **macOS 15+、iOS 18+ 与 iPadOS 18+**（工具链要求 **Swift 6.1+ / Xcode 16.3+**）进行长期维护与演进。
 
-<img src="Documentation/images/playback.gif" width="688" alt="两首歌的并排歌词播放预览">
+继续停留在 `melismakit-ios` 将无法获得后续的渲染架构升级、性能优化、问题修复以及多格式歌词解析、流动背景、播放控件和单画布舞台等能力。
 
-## 功能
+---
 
-- **逐字与逐行高亮**：有逐字计时时，高亮随演唱推进。只有行级计时时，整行随进度高亮。
-- **滚动与动效**：当前行用弹簧动画滚入焦点，非焦点行可模糊，长音有辉光，演唱间隙可显示间奏点。
-- **多声部与多语言**：对唱可分列两侧，伴唱跟随主句。支持翻译、罗马音和 Ruby 注音。
-- **播放交互**：轻点歌词跳转到对应时间，拖动浏览，长按复制。iPad 支持指针悬停。
+## 如何迁移至统一主仓库
 
-<details>
-<summary>查看更多效果</summary>
+请将你的依赖从本仓库切换至 [kmgcc/melismakit](https://github.com/kmgcc/melismakit)：
 
-| Ruby 注音 | 伴唱 |
+| 变更项 | 旧仓库（已废弃） | 统一主仓库（推荐） |
+| --- | --- | --- |
+| Git 仓库地址 | `https://github.com/kmgcc/melismakit-ios.git` | `https://github.com/kmgcc/melismakit.git` |
+| 推荐版本规则 | `0.4.x`（停止维护） | `from: "1.0.0"`（Up to Next Major Version） |
+| 支持平台 | 仅 iOS 18+ | macOS 15+、iOS 18+、iPadOS 18+ |
+| SwiftUI / UIKit 入口 | `MelismaKit` + `MelismaKitSwiftUI` | 统一包含在 `MelismaKit` 中（无独立 `MelismaKitSwiftUI` 产物） |
+
+### Swift Package Manager 配置示例
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.0.0")
+]
+```
+
+在目标中按需链接以下六个公开模块之一或多个：
+
+| 模块 | 说明 |
 | --- | --- |
-| <img src="Documentation/images/ruby.png" width="220" alt="日文歌词的注音、翻译与罗马音"> | <img src="Documentation/images/background-vocals.png" width="220" alt="主歌词下方的伴唱"> |
+| `MelismaKit` | 歌词计时、Core Text 排版、Metal 渲染与 SwiftUI / AppKit / UIKit 入口 |
+| `MelismaModel` | 格式无关的歌词值模型、时间与元数据语义 |
+| `MelismaFormats` | 8 种歌词格式的检测、解析、修复、清洗、合并与导出 |
+| `MelismaBackground` | 封面驱动的流动背景与可复用 `BackdropRenderPass` |
+| `MelismaControls` | 播放/暂停形变按钮、切歌动画与 `TransportControls` |
+| `MelismaStage` | 背景与歌词共享 `CAMetalLayer` 的单画布舞台 |
 
-</details>
+完整的安装步骤、模块选择与 1.x 接入代码请查阅主仓库文档：
 
-## 安装
+- [快速开始（简体中文）](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.md)
+- [Getting Started (English)](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md)
+- [文档总览](https://github.com/kmgcc/melismakit/blob/main/Documentation/README.md)
+- [主仓库 Releases](https://github.com/kmgcc/melismakit/releases)
 
-支持 iOS / iPadOS 18 及以上，需要 Swift 6.1 或更新的工具链。
+---
 
-在 Xcode 中打开 **File → Add Package Dependencies…**，输入主仓库地址 `https://github.com/kmgcc/melismakit.git`，版本规则选 Up to Next Minor Version，从 `0.5.0` 起。UIKit 项目添加 `MelismaKit`，SwiftUI 项目同时添加 `MelismaKitSwiftUI`。
+## End-of-Life Notice (English)
 
-## 快速接入
+> [!CAUTION]
+> **This repository (`kmgcc/melismakit-ios`) is deprecated and no longer maintained.**
+>
+> No further features, bug fixes, security patches, or issue/PR support will be provided here. All iOS/iPadOS development was merged into the unified repository **[kmgcc/melismakit](https://github.com/kmgcc/melismakit)** starting with `v0.5.0`.
+>
+> Please migrate to `https://github.com/kmgcc/melismakit.git` (`from: "1.0.0"`), which supports **macOS 15+, iOS 18+, and iPadOS 18+** (Swift 6.1+ / Xcode 16.3+). Note that the standalone `MelismaKitSwiftUI` product has been consolidated into `MelismaKit`. See [Getting Started](https://github.com/kmgcc/melismakit/blob/main/Documentation/GETTING_STARTED.en.md) for current integration instructions.
 
-创建一个 `LyricsView`，把 TTML 数据和播放器的时间传给它。SwiftUI 中用 `MelismaKitViewRepresentable(view: lyrics)` 挂载这个视图。
+---
 
-```swift
-import MelismaKit
+## 历史存档与许可证
 
-let lyrics = LyricsView(frame: .zero)
-try lyrics.load(ttml: ttmlData, time: playbackTime, playing: isPlaying)
-
-// 播放或暂停时，同步播放器的当前位置。
-lyrics.synchronize(time: playbackTime, playing: isPlaying)
-```
-
-播放器跳转后，调用 `synchronize(time:playing:seek:)` 并传入 `seek: true`。用户点按歌词时，通过 `onSeek` 取到目标时间，再交给播放器。[完整接入示例](Documentation/INTEGRATION.md)
-
-## 调整样式
-
-用 `LyricsConfiguration` 调整焦点行的位置、滚动的时长和回弹，以及字体、颜色和翻译字号。例如下面这组参数把焦点行放在视图偏上方，并减少切行回弹。
-
-```swift
-var configuration = LyricsConfiguration()
-configuration.fontSize = 34
-configuration.alignPosition = 0.32
-configuration.springDuration = 0.5
-configuration.springBounce = 0.4
-lyrics.configuration = configuration
-```
-
-[配置参考](Documentation/CONFIGURATION.md) | [完整文档](Documentation/README.md) | [变更记录](CHANGELOG.md)
-
-## 许可证
-
-[AGPL 3.0](LICENSE) | [第三方归属](NOTICE)
+- 本仓库的最后一次代码发布为 [`v0.4.0`](https://github.com/kmgcc/melismakit-ios/tree/v0.4.0)，历史文档与变更记录仍可通过 [Documentation](Documentation/README.md) 与 [CHANGELOG.md](CHANGELOG.md) 查阅，仅供旧版本用户参考。
+- 本仓库保留原开源许可证 **[AGPL-3.0-only](LICENSE)** 与第三方归属声明 **[NOTICE](NOTICE)**（含 [AMLL (Apple Music-like Lyrics)](https://github.com/amll-dev/applemusic-like-lyrics) 相关归属）。
